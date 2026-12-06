@@ -211,7 +211,7 @@ function pintarRodizio() {
     if (!est) { box.classList.remove("on"); return; }
     const num = id => { if (J.mjog) return BQ.numManual(J.mjog, id); if (J.simAtl && J.simAtl[id]) return J.simAtl[id].num; for (const e of ((T && T.equipes) || [])) { const a = (e.atletas || []).find(x => x.id === id); if (a) return a.num; } return null; };
     const cap = J.capitaes || (T ? { a: ((T.equipes || []).find(e => e.id === J.a) || {}).capitao, b: ((T.equipes || []).find(e => e.id === J.b) || {}).capitao } : null);
-    box.classList.add("bq-trans"); { const op = Number(q.get("quadraop")); box.style.setProperty("--piso", q.get("quadraop") != null && op >= 0 && op <= 100 ? op / 100 : 0.3); }
+    box.classList.add("bq-trans"); { const op = Number(q.get("quadraop")); box.style.setProperty("--piso", E && E.transpRz != null ? 1 - E.transpRz / 100 : q.get("quadraop") != null && op >= 0 && op <= 100 ? op / 100 : 0.3); }
     box.append(BQ.quadra({ est, num, nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, capitaes: cap }));
     box.classList.add("on"); return;
   }
@@ -221,7 +221,9 @@ function pintarRodizio() {
   box.textContent = "";
   box.append(R.piscina({ rz, est: R.estado(rz, i), nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, chave: "ov:" + J.id + ":" + i }));
   // &quadraop=0..100: deck e água da piscina transparentes (bonequinhos, nomes e rede inteiros)
-  if (q.get("quadraop") != null) { const op = Number(q.get("quadraop")); box.classList.add("rz-trans"); box.style.setProperty("--piso", op >= 0 && op <= 100 ? op / 100 : 1); }
+  // transparência escolhida no app (ao_vivo/{app}.transpRz, %) tem prioridade sobre o &quadraop do link
+  { const op = Number(q.get("quadraop")), tr = E && E.transpRz != null ? 1 - E.transpRz / 100 : q.get("quadraop") != null && op >= 0 && op <= 100 ? op / 100 : null;
+    if (tr != null && tr < 1) { box.classList.add("rz-trans"); box.style.setProperty("--piso", tr); } else box.classList.remove("rz-trans"); }
   box.classList.add("on");
 }
 function pintar() {
