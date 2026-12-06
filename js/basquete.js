@@ -180,14 +180,15 @@ const SLOTS = [[0.12, 0.47], [0.24, 0.16], [0.25, 0.71], [0.39, 0.3], [0.39, 0.6
 export function quadra(o) {
   const { est, num, nomes, capitaes } = o, W = 560, H = 300, m = 10;
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "bq-svg", role: "img", "aria-label": "Quadra com os jogadores em quadra, faltas e posse alternada" });
-  // piso e linhas
-  svg.append(s("rect", { x: 0, y: 0, width: W, height: H, rx: 14, fill: "#d9a066" }),
+  // piso e linhas num grupo próprio (.bq-piso): o overlay da live deixa só ele transparente
+  const piso = s("g", { class: "bq-piso" }); svg.append(piso);
+  piso.append(s("rect", { x: 0, y: 0, width: W, height: H, rx: 14, fill: "#d9a066" }),
     s("rect", { x: m, y: m, width: W - 2 * m, height: H - 2 * m, fill: "#e6b47c", stroke: "#fff", "stroke-width": 3 }),
     s("line", { x1: W / 2, y1: m, x2: W / 2, y2: H - m, stroke: "#fff", "stroke-width": 3 }),
     s("circle", { cx: W / 2, cy: H / 2, r: 34, fill: "none", stroke: "#fff", "stroke-width": 3 }));
   [0, 1].forEach(lado => {
     const x0 = lado ? W - m : m, dir = lado ? -1 : 1;
-    svg.append(s("rect", { x: lado ? x0 - 112 : x0, y: H / 2 - 48, width: 112, height: 96, fill: lado ? "rgb(43 111 214 / .25)" : "rgb(236 106 44 / .25)", stroke: "#fff", "stroke-width": 3 }),
+    piso.append(s("rect", { x: lado ? x0 - 112 : x0, y: H / 2 - 48, width: 112, height: 96, fill: lado ? "rgb(43 111 214 / .25)" : "rgb(236 106 44 / .25)", stroke: "#fff", "stroke-width": 3 }),
       s("circle", { cx: x0 + dir * 112, cy: H / 2, r: 36, fill: "none", stroke: "#fff", "stroke-width": 3 }),
       s("path", { d: `M ${x0} ${H / 2 - 128} L ${x0 + dir * 30} ${H / 2 - 128} A 132 132 0 0 ${lado ? 0 : 1} ${x0 + dir * 30} ${H / 2 + 128} L ${x0} ${H / 2 + 128}`, fill: "none", stroke: "#fff", "stroke-width": 3 }),
       s("line", { x1: x0 + dir * 12, y1: H / 2 - 18, x2: x0 + dir * 12, y2: H / 2 + 18, stroke: "#333", "stroke-width": 3 }),
@@ -219,7 +220,7 @@ export function quadra(o) {
     // faltas de equipe no quarto (4 + penalidade) embaixo de cada metade
     const fe = faltasEquipe(est, l), bx = li ? W - 26 - 5 * 21 : 26;
     for (let i = 0; i < 5; i++) svg.append(s("rect", { "pointer-events": "none", x: bx + i * 21, y: H - 34, width: 17, height: 17, rx: 3, fill: i < fe ? (i >= 4 || fe >= 5 ? "#e0282e" : cor.c) : "rgb(255 255 255 / .55)", stroke: "#fff" }));
-    svg.append(s("text", { "pointer-events": "none", x: li ? W - 26 : 26, y: H - 40, "text-anchor": li ? "end" : "start", "font-size": 15, "font-weight": 800, fill: fe >= 4 ? "#b3141a" : "#4a2a10", "font-family": "system-ui,sans-serif" }, (fe >= 4 ? "PENALIDADE · " : "Faltas · ") + fe));
+    svg.append(s("text", { class: "bq-txt", "pointer-events": "none", x: li ? W - 26 : 26, y: H - 40, "text-anchor": li ? "end" : "start", "font-size": 15, "font-weight": 800, fill: fe >= 4 ? "#b3141a" : "#4a2a10", "font-family": "system-ui,sans-serif" }, (fe >= 4 ? "PENALIDADE · " : "Faltas · ") + fe));
   });
   return svg;
 }

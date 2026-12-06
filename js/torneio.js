@@ -235,6 +235,16 @@ export function montarTorneio(ctx) {
     catch (e) { console.error(e); toast("Não deu para criar a demonstração. Entre como organizador ou editor."); }
   }
 
+  // logo do torneio (T.logo, WebP 320 px): aparece no topo da aba Torneio e substitui o logo do app nos PDFs/Excel deste torneio
+  function blocoLogoTorneio() {
+    const inp = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async e => { const fl = e.target.files && e.target.files[0]; if (!fl) return;
+      try { await salvarTorneio({ logo: await reduzirEscudo(fl, 320) }); toast("Logo do torneio salvo."); render(); } catch (er) { console.error(er); toast("Não deu para usar essa imagem."); } } });
+    return h("div", { class: "t-linha" }, T.logo ? h("img", { class: "t-logo-t", src: T.logo, alt: "" }) : h("span", { class: "cap", text: "Sem logo do torneio" }),
+      h("button", { type: "button", class: "ghost t-mini", onclick: () => inp.click() }, T.logo ? "Trocar logo" : "+ Logo do torneio"),
+      T.logo && h("button", { type: "button", class: "ghost t-mini", onclick: () => salvarTorneio({ logo: null }) }, "Tirar"), inp);
+  }
+  const marcaT = () => T && T.logo ? { ...(ctx.marca || {}), logo: T.logo, fundoLogo: null } : ctx.marca;
+
   /* ---------- aba Torneio (geral) ---------- */
   function telaGeral() {
     const w = h("div", { class: "t-col" });
@@ -249,6 +259,7 @@ export function montarTorneio(ctx) {
         await salvarTorneio({ nome: f.querySelector("#ge-nome").value.trim() || T.nome, etapas, ...extra }); editandoGeral = false; toast("Torneio salvo."); render();
       } },
         h("label", { class: "t-lbl" }, "Nome do torneio", h("input", { id: "ge-nome", value: T.nome, maxlength: 60 })),
+        blocoLogoTorneio(),
         !BIR && h("div", { class: "t-linha t-tempos" },
           h("label", { class: "t-lbl" }, "Minutos de cada quarto", h("input", { id: "ge-mq", type: "number", min: 1, max: 30, step: 0.5, inputmode: "decimal", value: minQ() })),
           h("label", { class: "t-lbl" }, "Minutos da prorrogação", h("input", { id: "ge-mp", type: "number", min: 1, max: 15, step: 0.5, inputmode: "decimal", value: minP() }))),
@@ -269,7 +280,7 @@ export function montarTorneio(ctx) {
       w.append(f); return w;
     }
     w.append(h("div", { class: "t-card" },
-      h("div", { class: "t-linha t-entre" }, h("h3", { class: "t-titulo", text: T.nome }), podeEditar() && h("button", { type: "button", class: "ghost", onclick: () => { editandoGeral = true; render(); } }, "Editar")),
+      h("div", { class: "t-linha t-entre" }, h("div", { class: "t-tlogo" }, T.logo && h("img", { class: "t-logo-t", src: T.logo, alt: "" }), h("h3", { class: "t-titulo", text: T.nome })), podeEditar() && h("button", { type: "button", class: "ghost", onclick: () => { editandoGeral = true; render(); } }, "Editar")),
       h("p", { class: "cap", text: T.equipes.length + " equipes · " + T.etapas.length + (T.etapas.length === 1 ? " etapa" : " etapas") + " · " + (BIR ? "melhor de 3 sets (21, 21, 15)" : "4 quartos de " + String(minQ()).replace(".", ",") + " min (prorrogação de " + String(minP()).replace(".", ",") + ")") })));
     const demoBtn = podeEditar() && !T.demo && !torneios.some(t => t.demo) ? botaoDemo() : null;
     T.etapas.forEach((et, i) => {
@@ -326,7 +337,7 @@ export function montarTorneio(ctx) {
   function cartaoExportar() {
     const btn = (rot, desc, chave, fn) => h("button", { type: "button", class: "t-exp", disabled: !!exportando, onclick: async () => {
       exportando = chave; render();
-      try { await fn(T, jogos, esporte, ctx.marca); toast("Arquivo gerado. Confira seus downloads."); }
+      try { await fn(T, jogos, esporte, marcaT()); toast("Arquivo gerado. Confira seus downloads."); }
       catch (e) { console.error(e); toast("Não deu para gerar o arquivo. Verifique a internet e tente de novo."); }
       exportando = null; render();
     } }, h("b", { text: exportando === chave ? "Gerando…" : rot }), h("small", { text: desc }));
@@ -409,13 +420,25 @@ export function montarTorneio(ctx) {
     return h("div", { class: "t-escbloco" },
       eq.escudo ? h("img", { class: "t-esc t-esc-g", src: eq.escudo, alt: "Escudo de " + eq.nome }) : h("span", { class: "t-esc-vazio", "aria-hidden": "true", text: "escudo" }),
       h("button", { type: "button", class: "ghost t-mini", onclick: () => inp.click() }, eq.escudo ? "Trocar escudo" : "+ Escudo"),
-      eq.escudo && h("button", { type: "button", class: "ghost t-mini", onclick: () => salvarEsc(null) }, "Tirar"), inp);
+      eq.escudo && h("button", { type: "button", class: "ghost t-mini", onclick: () => salvarEsc(null) }, "Tirar"), inp,
+      ctx.coresTime !== false && blocoCores(eq));
   }
-  async function reduzirEscudo(file) {
+  // cores do time (equipe.cor1 / equipe.cor2): usadas nos cards de jogadores da live; "Do escudo" pega as cores da imagem
+  function blocoCores(eq) {
+    const salvarCor = (k, v) => salvarTorneio({ equipes: T.equipes.map(x => x.id === eq.id ? { ...x, [k]: v } : x) });
+    return h("span", { class: "t-cores", title: "Cores do time nos cards da transmissão" },
+      h("input", { type: "color", value: eq.cor1 || "#1d4ed8", "aria-label": "Cor principal de " + eq.nome, onchange: e => salvarCor("cor1", e.target.value) }),
+      h("input", { type: "color", value: eq.cor2 || "#f5b301", "aria-label": "Cor secundária de " + eq.nome, onchange: e => salvarCor("cor2", e.target.value) }),
+      eq.escudo && h("button", { type: "button", class: "ghost t-mini", onclick: async () => {
+        try { const K = await import("./cards.js"), c = await K.coresDaImagem(eq.escudo); if (!c) { toast("Não achei cores no escudo."); return; }
+          await salvarTorneio({ equipes: T.equipes.map(x => x.id === eq.id ? { ...x, cor1: c[0], cor2: c[1] } : x) }); toast("Cores do escudo aplicadas."); }
+        catch (err) { console.error(err); toast("Não deu para ler as cores do escudo."); } } }, "Cores do escudo"));
+  }
+  async function reduzirEscudo(file, S = 160) {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = url; });
-      const S = 160, c = document.createElement("canvas"); c.width = c.height = S;
+      const c = document.createElement("canvas"); c.width = c.height = S;
       const k = Math.min(S / img.naturalWidth, S / img.naturalHeight), w = img.naturalWidth * k, hh = img.naturalHeight * k, g = c.getContext("2d");
       g.imageSmoothingQuality = "high"; g.drawImage(img, (S - w) / 2, (S - hh) / 2, w, hh);
       const out = c.toDataURL("image/webp", 0.86);
@@ -505,6 +528,7 @@ export function montarTorneio(ctx) {
         const oQue = emSeries ? "as séries" : "o mata-mata";
         w.append(h("div", { class: "t-card" },
           faltam ? h("p", { class: "cap", text: "Faltam " + faltam + (faltam === 1 ? " jogo" : " jogos") + " da classificação para gerar " + oQue + "." }) : h("p", { class: "cap", text: "Classificação encerrada. Gere " + oQue + " com os classificados." }),
+          !emSeries && grp.length === 2 && [2, 4].includes(et.classificam || 2) && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: !!et.cruzado, onchange: e => salvarTorneio({ etapas: T.etapas.map((x, i) => i === etapaSel ? { ...x, cruzado: e.target.checked } : x) }) }), " Cruzar os grupos (1º do A x 2º do B e 1º do B x 2º do A)"),
           h("div", { class: "t-linha" },
             h("button", { type: "button", disabled: !!faltam, onclick: () => emSeries ? gerarSeries(et, etapaSel) : gerarMataMata(et, etapaSel) }, emSeries ? "Gerar séries pela classificação" : "Gerar mata-mata pela classificação"),
             h("button", { type: "button", class: "ghost", onclick: () => emSeries ? abrirMontagemSeries(et, etapaSel) : abrirMontagemMata(et, etapaSel, false) }, emSeries ? "Montar séries à mão" : "Montar mata-mata à mão"),
@@ -685,7 +709,8 @@ export function montarTorneio(ctx) {
       h("span", { class: "t-eq " + cls(j.a) }, j.a ? eqTag(j.a) : (j.rotA || "A definir")),
       h("span", { class: "t-pl" }, h("b", { text: j.wo ? "bye" : placar }), det && h("small", { text: det }), j.status === "andamento" && h("small", { class: "vivo-txt", text: "ao vivo" }), r.empate && h("small", { text: "empate" })),
       h("span", { class: "t-eq dir " + cls(j.b) }, j.wo ? "—" : j.b ? eqTag(j.b) : (j.rotB || "A definir")),
-      !j.previsto && T && quandoCurto(j) && h("small", { class: "t-quando", text: quandoCurto(j) }));
+      !j.previsto && T && quandoCurto(j) && h("small", { class: "t-quando", text: quandoCurto(j) }),
+      j.previsto && j.quandoPrev && h("small", { class: "t-quando", text: j.quandoPrev }));
   }
 
   function chaveMata(todos) {
@@ -807,11 +832,15 @@ export function montarTorneio(ctx) {
     const emSeries = et.formato === "series", w = h("div", { class: "t-col t-prev" }, h("h3", { class: "t-h", text: "Próximas fases (previstas)" }),
       h("p", { class: "cap", text: "Estrutura que será disputada depois dos grupos. Os nomes entram quando a fase for gerada (pela classificação ou à mão)." }));
     let n = 0; const id = () => "prev-" + (n++);
-    const chavePrev = (qual, pre) => {
-      const est = C.estruturaChave(qual, id), js = [];
+    const chavePrev = (qual, pre, pares) => {
+      const est = pares ? C.estruturaDePares(pares, id) : C.estruturaChave(qual, id), js = [];
       est.rodadas.forEach((rod, ri) => rod.forEach(m => js.push({ id: m.id, previsto: true, rodada: m.rodada, ordem: m.ordem, faseNome: pre + C.nomeFase(rod.length), status: "agendado",
         rotA: ri === 0 ? (m.x || m.y || {}).rot : "Vencedor", rotB: ri === 0 ? (m.x && m.y ? m.y.rot : "passa direto") : "Vencedor" })));
       if (est.terceiro) js.push({ id: est.terceiro.id, previsto: true, perd: est.terceiro.perd, rodada: est.terceiro.rodada, ordem: 1, faseNome: pre ? pre + "3º lugar" : C.TERCEIRO, status: "agendado", rotA: "Perdedor semifinal", rotB: "Perdedor semifinal" });
+      // mostra o dia/horário combinado (et.agendaMata) em cada jogo previsto
+      const ag = et.agendaMata || [], porFase = {}; js.forEach(j => (porFase[j.faseNome] = porFase[j.faseNome] || []).push(j));
+      js.forEach(j => { const i = porFase[j.faseNome].sort((a, b) => a.ordem - b.ordem).indexOf(j), a = ag.find(x => x.fase === j.faseNome && (x.i || 0) === i);
+        if (a) j.quandoPrev = [fmtDia(a.data), a.hora].filter(Boolean).join(" · "); });
       return chaveMata(js);
     };
     if (emSeries) {
@@ -827,7 +856,10 @@ export function montarTorneio(ctx) {
     } else {
       const q = et.classificam || 2, qual = [];
       for (let p = 1; p <= q; p++) grp.forEach((_, gi) => qual.push({ rot: p + "º do grupo " + C.letraGrupo(gi), grupo: gi, pos: p }));
-      if (qual.length >= 2) w.append(chavePrev(qual, ""));
+      const rot = (gi, p) => ({ rot: p + "º do grupo " + C.letraGrupo(gi), grupo: gi, pos: p });
+      const pc = paresCruzados(et, grp.map((_, gi) => Array.from({ length: q }, (_, p) => rot(gi, p + 1))));
+      if (pc) w.append(chavePrev(null, "", pc));
+      else if (qual.length >= 2) w.append(chavePrev(qual, ""));
     }
     return w;
   }
@@ -942,7 +974,23 @@ export function montarTorneio(ctx) {
   function gerarMataMata(et, ei) {
     const js = jogosEtapa(ei);
     const porGrupo = C.gruposDe(et).map((g, gi) => C.classificacao(esporte, g, js.filter(j => j.fase === "grupo" && j.grupo === gi), eqNome).slice(0, et.classificam || 2));
-    return criarMata(ei, C.ordenarQualificados(porGrupo));
+    const pc = paresCruzados(et, porGrupo.map(g => g.map(r => r.eid)));
+    return pc ? criarMata(ei, null, { pares: pc }) : criarMata(ei, C.ordenarQualificados(porGrupo));
+  }
+  // 2 grupos com cruzamento (et.cruzado): 1º A x 2º B e 1º B x 2º A (com 4 por grupo: 1A x 4B, 2B x 3A | 1B x 4A, 2A x 3B)
+  function paresCruzados(et, porGrupo) {
+    if (!et.cruzado || porGrupo.length !== 2) return null;
+    const [A, B] = porGrupo, k = Math.min(A.length, B.length);
+    if (k === 2) return [[A[0], B[1]], [B[0], A[1]]];
+    if (k === 4) return [[A[0], B[3]], [B[1], A[2]], [B[0], A[3]], [A[1], B[2]]];
+    return null;
+  }
+  // datas e horários combinados para as fases finais: et.agendaMata = [{fase:"Semifinal", i:0, data, hora}, ...] (i = ordem dentro da fase)
+  function aplicarAgendaMata(ei, lista) {
+    const ag = (T.etapas[ei] || {}).agendaMata || []; if (!ag.length) return lista;
+    const porFase = {}; [...lista].sort((a, b) => a.ordem - b.ordem).forEach(j => (porFase[j.faseNome] = porFase[j.faseNome] || []).push(j));
+    lista.forEach(j => { const i = porFase[j.faseNome].indexOf(j), a = ag.find(x => x.fase === j.faseNome && (x.i || 0) === i); if (a) { if (a.data) j.data = a.data; if (a.hora) j.hora = a.hora; } });
+    return lista;
   }
   function gerarMataDireto(ei) {
     return criarMata(ei, T.equipes.map((e, i) => ({ eid: e.id, grupo: null, pos: i + 1 })));
@@ -967,9 +1015,9 @@ export function montarTorneio(ctx) {
     lista.forEach(j => { if (!j.de) return; const [s1, s2] = j.de.map(id => lista.find(x => x.id === id)); if (s1.wo) j.a = s1.wo; if (s2.wo) j.b = s2.wo; });
     return lista;
   }
-  async function criarMata(ei, qual) {
+  async function criarMata(ei, qual, extra) {
     const b = writeBatch(db);
-    jogosChave(ei, qual).forEach(j => { const { id, ...d } = j; b.set(jogoRef(id), d); });
+    aplicarAgendaMata(ei, jogosChave(ei, qual, extra)).forEach(j => { const { id, ...d } = j; b.set(jogoRef(id), d); });
     try { await b.commit(); toast("Mata-mata gerado."); } catch (e) { console.error(e); toast("Não deu para gerar o mata-mata."); }
   }
 
@@ -1025,7 +1073,7 @@ export function montarTorneio(ctx) {
 
   async function gerarSumula(j, tipo) {
     toast("Gerando a súmula…");
-    try { await (tipo === "pdf" ? X.sumulaPDF : X.sumulaXLSX)({ ...T }, j, esporte, ctx.marca || { titulo: "Torneio", logo: "logo.png", escura: "#1f1f23", cor: "#555", destaque: "#999" }); toast("Súmula pronta."); }
+    try { await (tipo === "pdf" ? X.sumulaPDF : X.sumulaXLSX)({ ...T }, j, esporte, marcaT() || { titulo: "Torneio", logo: "logo.png", escura: "#1f1f23", cor: "#555", destaque: "#999" }); toast("Súmula pronta."); }
     catch (e) { console.error(e); toast("Não deu para gerar a súmula. Confira a internet."); }
   }
   function telaSumula() {
@@ -1118,21 +1166,24 @@ export function montarTorneio(ctx) {
     const s = j.stats[aid] || (j.stats[aid] = { p: 0, b: 0, as: 0 });
     const d = modoCorrigir ? -v : v;
     if (s.p + d < 0) return;
-    if (BIR) { if (somaPlacar && !pontoEquipe(lado, d, true)) return; }
-    else { if (!pontoEquipe(lado, d, true)) return; contarCesta(s, d); }
+    if (BIR) { const kS = "S" + Math.max(1, (j.sets || []).length); if (somaPlacar && !pontoEquipe(lado, d, true)) return; pontoQuarto(s, d, kS); }
+    else { if (!pontoEquipe(lado, d, true)) return; contarCesta(s, d); pontoQuarto(s, d); }
     s.p += d;
     if (j.status === "agendado") j.status = "andamento";
     salvarSumula();
   }
 
   // basquete: conta as cestas por valor (c3 = de 3, c2 = de 2, c1 = lance livre convertido)
+  // basquete: pontos do atleta em cada período (pq = {"1Q": n, ...}), para o destaque do quarto nos cards da live
+  // biribol: pontos por set (pq = {"S1": n, ...}), para o destaque do set nos cards da live
+  function pontoQuarto(s, d, kSet) { const j = sumulaLocal, k = kSet || ((j.periodos && j.periodos.length) ? (periodoSel || ultimoPeriodo(j)) : null); if (!k) return; const pq = s.pq || (s.pq = {}); pq[k] = Math.max(0, (pq[k] || 0) + d); }
   function contarCesta(s, d) { const k = "c" + Math.abs(d); if (Math.abs(d) >= 1 && Math.abs(d) <= 3) s[k] = Math.max(0, (s[k] || 0) + Math.sign(d)); }
   // ponto de atleta com valor explícito (mesa do basquete: cesta + 1, lance livre, desfazer)
   function pontoAtleta(aid, d) {
     const j = sumulaLocal, a = atletaDe(aid); if (!a) { salvarSumula(true); return; }
     const lado = a.eid === j.a ? "a" : "b", s = j.stats[aid] || (j.stats[aid] = { p: 0, b: 0, as: 0 });
     if (s.p + d < 0 || !pontoEquipe(lado, d, true)) { salvarSumula(true); return; }
-    if (!BIR) contarCesta(s, d);
+    if (!BIR) { contarCesta(s, d); pontoQuarto(s, d); }
     s.p += d; if (j.status === "agendado") j.status = "andamento";
     salvarSumula(true);
   }
@@ -1231,7 +1282,7 @@ export function montarTorneio(ctx) {
     const faseDe = C.faseEstat;
     const js = jogos.filter(j => !j.wo && j.status === "encerrado" && (filtroEtapa === "todas" || j.etapa === +filtroEtapa) && (filtroFase === "todas" || faseDe(j) === filtroFase));
     rel.sub = (filtroEtapa === "todas" ? "Todas as etapas" : (T.etapas[+filtroEtapa] || {}).nome) + " · " + (filtroFase === "todas" ? "todas as fases" : filtroFase);
-    w.append(botoesRelatorio(rel, { toast, marca: ctx.marca, X }));
+    w.append(botoesRelatorio(rel, { toast, marca: marcaT(), X }));
     if (!js.length) { w.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "As estatísticas aparecem quando houver jogos encerrados." }))); }
     const sa = C.statsAtletas(js);
     const todosAtl = T.equipes.flatMap(e => (e.atletas || []).map(a => ({ ...a, nome: a.nome + capTag(e, a), eid: e.id, enome: e.nome, ...(sa[a.id] || { p: 0, b: 0, as: 0, jogos: 0 }) })));

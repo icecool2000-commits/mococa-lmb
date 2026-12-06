@@ -114,10 +114,10 @@ export function piscina(o) {
     s("pattern", { id: "rzaz", width: 60, height: 60, patternUnits: "userSpaceOnUse" }, s("path", { d: "M0,30 Q15,22 30,30 T60,30", fill: "none", stroke: "rgba(255,255,255,.18)", "stroke-width": 3 })),
     s("pattern", { id: "rzrede", width: 10, height: 10, patternUnits: "userSpaceOnUse" }, s("path", { d: "M0,0 L10,10 M10,0 L0,10", stroke: "rgba(30,40,60,.6)", "stroke-width": 1 })),
     s("marker", { id: "rzseta", viewBox: "0 0 10 10", refX: 6, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto" }, s("path", { d: "M0,0 L10,5 L0,10 Z", fill: "rgba(255,255,255,.75)" })));
-  svg.append(defs,
+  svg.append(defs, s("g", { class: "rz-piso" }, // deck e água (no placar da live podem ficar transparentes: &quadraop)
     s("rect", { x: 0, y: 0, width: W, height: H + 35, fill: "#e9cfa4" }),
     s("rect", { x: 14, y: 40, width: W - 28, height: H - 40, rx: 6, fill: "url(#rzag)", stroke: "#2a6fb8", "stroke-width": 4 }),
-    s("rect", { x: 14, y: 40, width: W - 28, height: H - 40, rx: 6, fill: "url(#rzaz)" }));
+    s("rect", { x: 14, y: 40, width: W - 28, height: H - 40, rx: 6, fill: "url(#rzaz)" })));
   // nomes das equipes no deck
   ["a", "b"].forEach(l => {
     const lado = ladoDe(l), cor = CORES[corDe(rz, l)], x = lado === "esq" ? 30 : W - 30, saca = est.saque === l;

@@ -39,10 +39,25 @@ body.baixo{justify-content:flex-end}
 #rz{display:none;width:var(--rzw,520px);max-width:calc(100vw - 32px);border-radius:14px;overflow:hidden;line-height:0;filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
 #rz.on{display:block}
 #rz svg{width:100%;height:auto;display:block}
+/* quadra do basquete na live: piso e linhas transparentes (padrão 70%; &quadraop=0..100 = % de opacidade do piso), jogadores e faltas inteiros */
+#rz.bq-trans{filter:none;border-radius:0}
+#rz .bq-piso{opacity:var(--piso,.3)}
+#rz.rz-trans{filter:none;border-radius:0}
+#rz.rz-trans .rz-piso{opacity:var(--piso,1)}
+#rz.rz-trans .rz-svg text{paint-order:stroke;stroke:rgba(0,0,0,.6);stroke-width:3px}
+#rz.rz-trans .rz-svg text[fill="#3a2a12"]{fill:#fff}
+/* &quadrapos=dir: quadra no canto superior direito (oposto ao placar); &quadrapos=dir-baixo: canto inferior direito */
+body.rz-dir #rz{position:fixed;top:16px;right:16px;max-width:calc(50vw - 24px)}
+body.rz-dir-baixo #rz{position:fixed;bottom:16px;right:16px;max-width:calc(50vw - 24px)}
+#rz.bq-trans .bq-txt{fill:#fff;paint-order:stroke;stroke:rgba(0,0,0,.65);stroke-width:3px}
 .rz-jog{transition:transform .9s cubic-bezier(.45,.05,.3,1),opacity .6s}
 .rz-anel{animation:rzpulsa 1.4s ease-in-out infinite}
 @keyframes rzpulsa{50%{stroke-opacity:.35}}
 body.so-rz #bug,body.so-rz #faixa{display:none!important}
+/* cards de jogadores (estilo NBA): palco 1920x1080 em tela cheia, transparente; &so=card = só os cards */
+body.so-card #bug,body.so-card #faixa,body.so-card #rz{display:none!important}
+body.com-card{position:relative;min-height:100vh;box-sizing:border-box}
+#cards{position:fixed;inset:0;pointer-events:none;z-index:5}
 /* basquete com mesa: posse alternada, faltas de equipe e tempos em cada linha; relógio na etiqueta */
 .bx{display:none;align-items:center;gap:8px;padding:0 12px;height:100%;font-weight:800;font-size:15px;color:#fff;background:rgba(255,255,255,.08);white-space:nowrap}
 body.mesa .bx{display:flex}
@@ -64,20 +79,113 @@ body.mesa .bx{display:flex}
 <div id="faixa"><div class="logo"><img id="logo2" alt=""></div><div class="txt"><small id="f1"></small><b id="f2"></b></div></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, onSnapshot, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 let core; try { core = await import("./torneio-core.js"); } catch (e) { core = await import("./js/torneio-core.js"); }
 let av; try { av = await import("./aovivo.js"); } catch (e) { av = await import("./js/aovivo.js"); }
 let R; try { R = await import("./rodizio.js"); } catch (e) { R = await import("./js/rodizio.js"); }
 let BQ; try { BQ = await import("./basquete.js"); } catch (e) { BQ = await import("./js/basquete.js"); }
+// cards de jogadores: &so=card (só os cards, fonte separada em tela cheia) ou &card=1 (junto com o placar)
+const qs = new URLSearchParams(location.search), COM_CARD = qs.get("so") === "card" || qs.get("card") === "1";
+// ?v= no import: o navegador do PRISM guarda arquivos em cache por muito tempo; mudou cards.js, suba VER_CARDS
+const VER_CARDS = "20261206b";
+let K = null; if (COM_CARD) { try { K = await import("./cards.js?v=" + VER_CARDS); } catch (e) { try { K = await import("./js/cards.js?v=" + VER_CARDS); } catch (e2) { console.error(e2); } } }
 const q = new URLSearchParams(location.search), APP = q.get("app") || "biribol";
 if (q.get("pos") === "baixo") document.body.classList.add("baixo");
 if (q.get("compacto") === "1") document.body.classList.add("compacto");
 // rodízio: &rodizio=1 mostra a piscina junto do placar; &so=rodizio mostra só a piscina (para um widget separado)
 const SO_RZ = q.get("so") === "rodizio" || q.get("so") === "quadra", COM_RZ = SO_RZ || q.get("rodizio") === "1" || q.get("quadra") === "1";
 if (SO_RZ) document.body.classList.add("so-rz");
+if (!SO_RZ && (q.get("quadrapos") === "dir" || q.get("quadrapos") === "dir-baixo")) document.body.classList.add("rz-" + q.get("quadrapos"));
 if (q.get("largura")) document.documentElement.style.setProperty("--rzw", parseInt(q.get("largura"), 10) + "px");
 const db = getFirestore(initializeApp(firebaseConfig));
+let palcoCard = null, cardEl = null, cardVer = null, cardRev = null;
+if (COM_CARD && K) { K.instalarEstilo(); document.body.classList.add("com-card"); if (q.get("so") === "card") document.body.classList.add("so-card");
+  const box = document.createElement("div"); box.id = "cards"; document.body.append(box); palcoCard = K.palco(box); }
+// card na tela: entra animado quando muda "ver", redesenha sem animar quando muda "rev", sai animado ao ocultar
+// (ou sozinho depois de "dur" segundos); os números acompanham a súmula/mesa do jogo em destaque em tempo real
+function pintarCard() {
+  if (!palcoCard) return;
+  const man = E && E.card, manVivo = !!(man && man.on && (man.p || []).length && (!man.dur || Date.now() < (man.em || 0) + man.dur * 1000));
+  const ca = rodarAuto(), c = manVivo ? man : ca, vivo = manVivo || !!ca;
+  if (!vivo) { if (cardEl) { const e = cardEl; cardEl = null; cardVer = null; K.sair(e); } return; }
+  const st = (c.p || []).map(p => p && J && K.temStats(J, p.pid) ? K.statsJogo(J, p.pid) : null);
+  if (cardEl && cardVer === c.ver) {
+    if (cardRev !== c.rev) { const novo = K.desenhar(c, st); novo.classList.add("nc-sem-anim"); cardEl.replaceWith(novo); cardEl = novo; cardRev = c.rev; }
+    else K.atualizarValores(cardEl, c, st);
+    return;
+  }
+  const velho = cardEl; cardEl = K.desenhar(c, st); cardVer = c.ver; cardRev = c.rev;
+  if (velho) K.sair(velho);
+  palcoCard.append(cardEl); K.entrar(cardEl);
+}
+
+/* ---------- cards automáticos: este overlay decide sozinho o que mostrar (regras em cards.js → criarAuto) ---------- */
+const motor = K ? K.criarAuto() : null, fotosA = {}, unsubF = {}, coresC = {};
+let Tc = null, jogosT = [], jogosOk = false, tcChave = "", unsubTc = null, autoItem = null, autoCard = null, fotosRev = 0;
+const PAD = { a: ["#ec6a2c", "#1d1d1f"], b: ["#2a6fdb", "#0d1b3a"] };
+function torneioCards() { // torneio de onde vêm equipes, capitães, cores e números do torneio
+  const si = simInfo(), t = si ? (si.tor || null) : E && E.torneioId ? { col: E.col, id: E.torneioId } : null;
+  const k = t && t.col && t.id ? t.col + "/" + t.id : "";
+  if (k === tcChave) return; tcChave = k; if (unsubTc) unsubTc(); unsubTc = null; Tc = null; jogosT = []; jogosOk = false;
+  if (!k) return;
+  unsubTc = onSnapshot(doc(db, t.col, t.id), d => { Tc = d.exists() ? d.data() : null; pintar(); });
+  getDocs(collection(db, t.col, t.id, "jogos")).then(qs => { if (tcChave === k) { jogosT = qs.docs.map(x => ({ id: x.id, ...x.data() })); jogosOk = true; pintar(); } }, e => { console.error(e); jogosOk = true; });
+}
+// simulação: basquete grava em E.simBq; biribol em E.simInfo (junto de E.sim)
+const simInfo = () => E ? (E.simBq || (E.sim ? E.simInfo || {} : null)) : null;
+const eqDoLado = l => { if (!Tc || !J) return null; const si = simInfo(), eid = J.simAtl ? si && si.eids && si.eids[l] : J[l]; return (Tc.equipes || []).find(e => e.id === eid) || null; };
+function coresLado(l) {
+  const si = simInfo(), sc = si && si.cores && si.cores[l]; if (sc && sc[0]) return [sc[0], sc[1] || sc[0]];
+  const eq = eqDoLado(l); if (eq && eq.cor1) return [eq.cor1, eq.cor2 || eq.cor1];
+  const esc = (eq && eq.escudo) || (l === "a" ? E.escudoA : E.escudoB);
+  if (esc) { if (coresC[esc] === undefined) { coresC[esc] = null; K.coresDaImagem(esc).then(c => { coresC[esc] = c; fotosRev++; }, () => {}); } if (coresC[esc]) return coresC[esc]; }
+  return PAD[l];
+}
+function infoAtl(pid) {
+  if (!J) return null;
+  if (J.simAtl && J.simAtl[pid]) { const a = J.simAtl[pid], l = a.lado || "a", eq = eqDoLado(l); return { pid, lado: l, eid: eq ? eq.id : null, nome: a.nome, num: a.num, eq: l === "a" ? E.nomeA : E.nomeB, escudo: (l === "a" ? E.escudoA : E.escudoB) || null }; }
+  for (const l of ["a", "b"]) { const eq = eqDoLado(l), at = eq && (eq.atletas || []).find(x => x.id === pid); if (at) return { pid, lado: l, eid: eq.id, nome: at.nome, num: at.num ?? null, eq: eq.nome, escudo: eq.escudo || null }; }
+  return null;
+}
+function idsDoJogo() { if (!J) return []; if (J.simAtl) return Object.keys(J.simAtl); const o = []; ["a", "b"].forEach(l => { const eq = eqDoLado(l); (eq && eq.atletas || []).forEach(x => o.push(x.id)); }); return o; }
+function pedirFotoA(pid) { if (!pid || unsubF[pid]) return; unsubF[pid] = onSnapshot(doc(db, "ao_vivo", K.fotoDoc(pid)), s => { fotosA[pid] = s.exists() ? s.data() : null; fotosRev++; }, () => { fotosA[pid] = null; }); }
+// jogos do torneio para "No torneio"/média: os anteriores; o jogo da live só entra depois de encerrado
+function jogosComAtual() { if (!J) return jogosT; if (J.status !== "encerrado") return jogosT.filter(g => g.id !== J.id); const eA = eqDoLado("a"), eB = eqDoLado("b"), atual = { ...J, a: eA ? eA.id : J.a, b: eB ? eB.id : J.b, status: J.status === "encerrado" ? "encerrado" : "andamento" }; return [...jogosT.filter(g => g.id !== J.id), atual]; }
+function destaques() { // melhor média de pontos de cada equipe nos jogos anteriores do torneio
+  const o = {}; ["a", "b"].forEach(l => { const eq = eqDoLado(l); if (!eq) return; const ant = jogosT.filter(g => g.id !== (J && J.id));
+    const best = (eq.atletas || []).map(a => ({ id: a.id, t: K.statsTorneio(ant, a.id, eq.id) })).filter(x => x.t && x.t.pts > 0).sort((x, y) => y.t.med - x.t.med || y.t.pts - x.t.pts)[0]; if (best) o[l] = best.id; });
+  return o;
+}
+function capitaes() { if (J && J.capitaes) return J.capitaes; const o = {}; ["a", "b"].forEach(l => { const eq = eqDoLado(l); if (eq && eq.capitao) o[l] = eq.capitao; }); return o; }
+function chaveAuto() {
+  if (!E || !E.aoVivo || !J || E.manual) return null;
+  if (tcChave && !(Tc && jogosOk)) return null; // espera equipes, capitães e jogos do torneio para começar (abertura com os destaques)
+  if (E.simBq) return "sim:" + E.simBq.seed;
+  if (E.sim) return "simb:" + (E.inicio || 0);
+  return E.jogoId && J.id === E.jogoId ? (E.col || "") + "/" + E.torneioId + "/" + E.jogoId : null;
+}
+let fotosPedidas = "";
+function rodarAuto() {
+  const cfg = E && E.cardAuto;
+  if (!motor || !cfg || !cfg.on) { if (motor) motor.limpar(); autoItem = autoCard = null; return null; }
+  torneioCards();
+  const ch = chaveAuto();
+  if (ch && fotosPedidas !== ch) { fotosPedidas = ch; idsDoJogo().forEach(pedirFotoA); }
+  const it = motor.passo({ J, chave: ch, agora: Date.now(), cfg, lado: id => (infoAtl(id) || {}).lado, capitaes: capitaes(), destaques: ch ? destaques() : null, ids: idsDoJogo() });
+  if (!it) { autoItem = autoCard = null; return null; }
+  const rev = "auto" + it.id + ":" + fotosRev;
+  if (autoItem === it && autoCard && autoCard.rev === rev) return autoCard;
+  autoItem = it;
+  const jg = jogosComAtual();
+  const p = it.pids.map(pid => { const x = infoAtl(pid); if (!x) return null; pedirFotoA(pid); const f = fotosA[pid] || {}, c = coresLado(x.lado);
+    return { pid, lado: x.lado, nome: x.nome || "", num: x.num ?? null, pos: f.pos || "", eq: x.eq || "", escudo: x.escudo, c1: c[0], c2: c[1], foto: f.foto || null, z: f.z ?? 1, x: f.x ?? 0, y: f.y ?? 0,
+      sj: K.statsJogo(J, pid), tor: x.eid ? K.statsTorneio(jg, pid, x.eid) : null }; }).filter(Boolean);
+  if (!p.length || (it.modelo === "mu" && p.length < 2)) { autoCard = null; return null; }
+  autoCard = { on: true, modelo: it.modelo, estilo: cfg.estilo || "tv", transp: cfg.transp || 0, rot: it.rot, st: cfg.st && cfg.st.length ? cfg.st.slice(0, 3) : K.ST_PADRAO, dur: 0, ver: "auto" + it.id, rev, em: it.em, p };
+  return autoCard;
+}
+setInterval(() => { if (E && ((E.card && E.card.on) || (E.cardAuto && E.cardAuto.on))) { if (E.manual) J = av.jogoManual(E.manual); if (E.simBq) J = av.simBqNoTempo(E, Date.now()); if (E.sim) J = av.simNoTempo(E.esporte || "biribol", E, Date.now()); pintarCard(); } }, 1000);
 const $ = id => document.getElementById(id);
 let E = null, J = null, T = null, chave = "", unsub = null, unsubT = null;
 // marca padrão de cada app (vale antes da primeira transmissão)
@@ -103,6 +211,7 @@ function pintarRodizio() {
     if (!est) { box.classList.remove("on"); return; }
     const num = id => { if (J.mjog) return BQ.numManual(J.mjog, id); if (J.simAtl && J.simAtl[id]) return J.simAtl[id].num; for (const e of ((T && T.equipes) || [])) { const a = (e.atletas || []).find(x => x.id === id); if (a) return a.num; } return null; };
     const cap = J.capitaes || (T ? { a: ((T.equipes || []).find(e => e.id === J.a) || {}).capitao, b: ((T.equipes || []).find(e => e.id === J.b) || {}).capitao } : null);
+    box.classList.add("bq-trans"); { const op = Number(q.get("quadraop")); box.style.setProperty("--piso", q.get("quadraop") != null && op >= 0 && op <= 100 ? op / 100 : 0.3); }
     box.append(BQ.quadra({ est, num, nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, capitaes: cap }));
     box.classList.add("on"); return;
   }
@@ -111,10 +220,13 @@ function pintarRodizio() {
   if (i < 0) { box.classList.remove("on"); box.textContent = ""; return; }
   box.textContent = "";
   box.append(R.piscina({ rz, est: R.estado(rz, i), nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, chave: "ov:" + J.id + ":" + i }));
+  // &quadraop=0..100: deck e água da piscina transparentes (bonequinhos, nomes e rede inteiros)
+  if (q.get("quadraop") != null) { const op = Number(q.get("quadraop")); box.classList.add("rz-trans"); box.style.setProperty("--piso", op >= 0 && op <= 100 ? op / 100 : 1); }
   box.classList.add("on");
 }
 function pintar() {
   pintarRodizio();
+  try { if (E && E.manual) J = av.jogoManual(E.manual); if (E && E.simBq) J = av.simBqNoTempo(E, Date.now()); pintarCard(); } catch (e) { console.error(e); }
   const bug = $("bug"), faixa = $("faixa");
   if (E && E.manual) J = av.jogoManual(E.manual);
   if (E && E.sim) J = av.simNoTempo(E.esporte || "biribol", E, Date.now());
@@ -167,6 +279,7 @@ setInterval(() => { if (E && E.aoVivo && E.simBq && E.simBq.parado == null) pint
 setInterval(() => { if (!E || !E.aoVivo || !E.simAuto) return; const n = av.simPassos(E, Date.now()); if (n !== passos) { passos = n; pintar(); } }, 1000);
 onSnapshot(doc(db, "ao_vivo", APP), s => {
   E = s.exists() ? s.data() : null;
+  if (K) K.definirEsporte((E && E.esporte) || (APP.startsWith("bas") || APP.startsWith("aem") ? "basquete" : "biribol"));
   const k = E && E.torneioId && E.jogoId ? (E.col) + "/" + E.torneioId + "/" + E.jogoId : "";
   if (k !== chave) { chave = k; if (unsub) unsub(); if (unsubT) unsubT(); unsub = unsubT = null; J = null; T = null;
     if (k) { unsub = onSnapshot(doc(db, E.col, E.torneioId, "jogos", E.jogoId), d => { J = d.exists() ? { id: d.id, ...d.data() } : null; pintar(); });
