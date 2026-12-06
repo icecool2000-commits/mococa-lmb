@@ -385,8 +385,10 @@ export function montarTorneio(ctx) {
           h("input", { value: a.nome, maxlength: 30, "aria-label": "Nome do atleta", onchange: e => mudarAtleta(eq.id, a.id, { nome: e.target.value.trim() || a.nome }) }),
           h("button", { type: "button", class: "t-capbtn", "aria-pressed": String(eq.capitao === a.id), title: eq.capitao === a.id ? "Capitão (toque para tirar)" : "Marcar como capitão", "aria-label": "Capitão: " + a.nome,
             onclick: () => salvarTorneio({ equipes: T.equipes.map(x => x.id === eq.id ? { ...x, capitao: x.capitao === a.id ? null : a.id } : x) }) }, "C"),
+          botaoFotoAtl(a),
           h("button", { type: "button", class: "ghost t-mini", "aria-label": "Tirar " + a.nome, onclick: () => mudarAtleta(eq.id, a.id, null) }, "×"))));
         if ((eq.atletas || []).length && !eq.capitao) card.append(h("p", { class: "cap", text: "Toque no C ao lado de um atleta para marcar o capitão." }));
+        if ((eq.atletas || []).length && ei === 0) card.append(h("p", { class: "cap", text: "📷 = foto do atleta para os cards da transmissão (de preferência só o atleta, do peito para cima; PNG sem fundo fica ainda melhor). Zoom e posição se ajustam no painel de cards, na aba Ao vivo." }));
         card.append(lista);
         if ((eq.atletas || []).length < maxAtletas) {
           const fa = h("form", { class: "t-atleta t-novo", onsubmit: e => {
@@ -410,6 +412,25 @@ export function montarTorneio(ctx) {
     });
     w.append(cardArbitragem());
     return w;
+  }
+  // foto do atleta para os cards da live: ao_vivo/foto_{aid} (as mesmas do painel de cards; o app só lê os atletas que aparecem na tela)
+  const fotosAtl = {}, fotoOuvindo = new Set();
+  function fotoAtl(aid) {
+    if (!fotoOuvindo.has(aid)) { fotoOuvindo.add(aid);
+      onSnapshot(doc(db, "ao_vivo", "foto_" + aid), sn => { const f = sn.exists() ? sn.data().foto || null : null; const mudou = fotosAtl[aid] !== f; fotosAtl[aid] = f; if (mudou && aba === "equipes") render(); }, () => { fotosAtl[aid] = null; }); }
+    return fotosAtl[aid];
+  }
+  function botaoFotoAtl(a) {
+    const f = fotoAtl(a.id);
+    const inp = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async e => {
+      const fl = e.target.files && e.target.files[0]; if (!fl) return;
+      try { const K = await import("./cards.js"), url = await K.reduzirFoto(fl);
+        await setDoc(doc(db, "ao_vivo", "foto_" + a.id), { foto: url, nome: a.nome, em: Date.now() }, { merge: true });
+        fotosAtl[a.id] = url; render(); toast("Foto de " + a.nome + " salva para os cards."); }
+      catch (err) { console.error(err); toast("Não deu para salvar a foto (só editores)."); } } });
+    return h("span", { class: "t-fotoatl" }, inp,
+      h("button", { type: "button", class: "t-fotobtn" + (f ? " tem" : ""), title: f ? "Trocar a foto de " + a.nome : "Foto de " + a.nome + " para os cards", "aria-label": "Foto de " + a.nome, onclick: () => inp.click() },
+        f ? h("img", { src: f, alt: "" }) : "📷"));
   }
   // escudo da equipe: a imagem é reduzida para 160 px (WebP) e guardada no próprio torneio (equipe.escudo)
   function blocoEscudo(eq) {

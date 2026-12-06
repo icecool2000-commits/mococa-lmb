@@ -11,7 +11,7 @@ import * as C from "./torneio-core.js";
 
 // estilo do card lateral e do matchup: "tv" = card de transmissão (cantos arredondados) | "fig" = figurinha (moldura prata chanfrada)
 export const ESTILOS = [["tv", "TV (clássico)"], ["fig", "Figurinha"]];
-export const MODELOS = [["lt", "Tarja inferior"], ["lat", "Card lateral (destaque)"], ["mu", "Matchup (frente a frente)"]];
+export const MODELOS = [["lt", "Tarja inferior"], ["lat", "Card lateral (destaque)"], ["mu", "Matchup (frente a frente)"]]; // + "eq" (equipes x equipes: VS / placar final), mostrado pelos botões próprios do painel
 // listas por esporte: definirEsporte("biribol" | "basquete") troca o que o painel e o overlay oferecem
 const LISTAS = {
   basquete: { STATS: [["PTS", "Pontos"], ["3PT", "Cestas de 3"], ["2PT", "Cestas de 2"], ["LL", "Lances livres"], ["AST", "Assistências"], ["TOC", "Tocos"], ["FAL", "Faltas"]],
@@ -116,6 +116,7 @@ export function desenhar(card, stats) {
   const m = card.modelo || "lt", ps = (card.p || []).filter(Boolean), st = (card.st && card.st.length ? card.st : ST_PADRAO).slice(0, 3);
   const fig = card.estilo === "fig", raiz = el("div", "nc nc-" + m + (fig ? " nc-fig" : " nc-tv"));
   const moldura = () => fig ? [el("i", "nc-moldura"), el("i", "nc-fundo"), el("i", "nc-faixas")] : [];
+  if (m === "eq") return equipes(raiz, card, moldura);
   if (!ps.length) return raiz;
   if (m === "mu" && ps.length > 1) return matchup(raiz, card, ps, st, stats || [], moldura);
   const p = ps[0], s0 = (stats || [])[0];
@@ -172,6 +173,29 @@ function matchup(raiz, card, ps, st, stats, moldura) {
   raiz.append(topo, lado(ps[0], 0), centro, lado(ps[1], 1));
   return raiz;
 }
+// equipes frente a frente: "vs" (abertura) ou "fim" (placar final e vencedor). card.t = {a:{nome,escudo,c1,c2}, b, eq, pa, pb, sets:[{a,b}], venc:"a"|"b"|null, sub}
+function equipes(raiz, card, moldura) {
+  raiz.classList.add("nc-mu", "nc-eq"); raiz.style.setProperty("--a", alfaDe(card));
+  const t = card.t || {}, fim = t.eq === "fim", topo = el("div", "mu-topo");
+  topo.append(el("b", null, card.rot || (fim ? "Fim de jogo" : "Hoje tem jogo")));
+  const lado = l => {
+    const x = t[l] || {}, c = el("div", "mu-lado mu-" + l + (fim && t.venc && t.venc !== l ? " eq-perd" : "")); c.style.cssText = varsCor(x, alfaDe(card));
+    const caixa = el("div", "eq-escbox"); if (x.escudo) { const i = el("img", "eq-esc"); i.alt = ""; i.src = x.escudo; caixa.append(i); } else caixa.append(el("b", "eq-ini", (x.nome || "?").trim().slice(0, 1).toUpperCase()));
+    const nome = caber(el("b", "eq-nome", x.nome || ""), 64, 430);
+    c.append(...moldura(), el("i", "nc-brilho"), caixa, nome);
+    if (fim && t.venc === l) c.append(el("div", "eq-venc", "Vencedor"));
+    return c;
+  };
+  const centro = el("div", "mu-centro eq-centro");
+  if (fim) {
+    const pl = el("div", "eq-placar"); const a = el("b", null, String(t.pa ?? 0)), b = el("b", null, String(t.pb ?? 0));
+    if (t.venc === "a") a.classList.add("lider"); if (t.venc === "b") b.classList.add("lider");
+    pl.append(a, el("span", null, "x"), b); centro.append(el("div", "eq-fim", "Placar final"), pl);
+    if ((t.sets || []).length) centro.append(el("div", "eq-sets", t.sets.map(x => (x.a || 0) + "–" + (x.b || 0)).join("   ·   ")));
+  } else { centro.append(el("div", "mu-vs", "VS")); centro.append(el("div", "eq-sub", t.sub || "")); }
+  raiz.append(topo, lado("a"), centro, lado("b"));
+  return raiz;
+}
 // atualiza só os números (sem redesenhar nem animar)
 export function atualizarValores(raiz, card, stats) {
   (card.p || []).forEach((p, i) => { if (!p) return; const s = stats[i]; if (!s) return;
@@ -187,7 +211,7 @@ export function atualizarValores(raiz, card, stats) {
    4) fim do jogo: card lateral do cestinha (12 s), matchup dos cestinhas de cada equipe (12 s) e dos capitães (12 s).
    O card manual (Mostrar na live) tem prioridade: enquanto ele está na tela, os automáticos não aparecem. */
 export const AUTO_PADRAO = { on: false, ini: true, pts: true, q30: true, fim: true };
-export const AUTO_DUR = { cap: 20, dest: 12, pt: 8, q: 12, fim: 12 };
+export const AUTO_DUR = { eq: 12, cap: 20, dest: 12, pt: 8, q: 12, fim: 12, placar: 15 };
 const ROT_CESTA = { 1: "Lance livre convertido", 2: "Cesta de 2", 3: "Cesta de 3" };
 const nomeQ = q => !q ? "" : /^S\d/.test(q) ? "do " + q.slice(1) + "º set" : /^P/.test(q) ? "da prorrogação" + (q === "P1" ? "" : " " + q.slice(1)) : "do " + q.replace("Q", "º quarto");
 // o = { J, chave, agora, cfg, lado(pid) → "a"|"b", capitaes:{a,b}, destaques:{a,b}|null, num(pid) }  →  item na tela | null
@@ -205,6 +229,7 @@ export function criarAuto() {
   function abertura(o) {
     fila = []; atual = null; pend = null;
     const c = o.capitaes || {}, d = o.destaques || {};
+    fila.push({ ...item("eq", [], "Hoje tem jogo", AUTO_DUR.eq, "ini"), eq: "vs" });
     if (c.a && c.b) fila.push(item("mu", [c.a, c.b], "Capitães", AUTO_DUR.cap, "ini"));
     if (d.a && d.b) fila.push(item("mu", [d.a, d.b], "Destaques das equipes", AUTO_DUR.dest, "ini"));
   }
@@ -225,6 +250,7 @@ export function criarAuto() {
     const a = melhor(J, todos(o, "a"), p), b = melhor(J, todos(o, "b"), p);
     if (a && b) fila.push(item("mu", [a.id, b.id], !J.periodos && Array.isArray(J.sets) ? "Maiores pontuadores" : "Cestinhas do jogo", AUTO_DUR.fim, "fim"));
     const c = o.capitaes || {}; if (c.a && c.b) fila.push(item("mu", [c.a, c.b], "Capitães", AUTO_DUR.fim, "fim"));
+    fila.push({ ...item("eq", [], "Fim de jogo", AUTO_DUR.placar, "fim"), eq: "fim" });
   }
   function passo(o) {
     const cfg = o.cfg || {}, J = o.J, agora = o.agora || Date.now();
@@ -301,6 +327,9 @@ export function entrar(raiz) {
     anim(q(".mu-vs"), [{ transform: "scale(0) rotate(-200deg)" }, { transform: "scale(1.2) rotate(8deg)", offset: .7 }, { transform: "none" }], { duration: 700, delay: 380 });
     qa(".mu-foto .nc-fw").forEach(e => anim(e, [{ transform: "translateY(90px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 620, delay: 380 }));
     qa(".mu-lin").forEach((e, i) => anim(e, [{ transform: "scaleX(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, delay: 600 + i * 100 }));
+    qa(".eq-esc,.eq-ini").forEach((e, i) => anim(e, [{ transform: "scale(.2) rotate(-25deg)", opacity: 0 }, { transform: "scale(1.12) rotate(4deg)", opacity: 1, offset: .7 }, { transform: "none", opacity: 1 }], { duration: 800, delay: 300 + i * 120 }));
+    anim(q(".eq-placar"), [{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.1)", opacity: 1, offset: .7 }, { transform: "none", opacity: 1 }], { duration: 650, delay: 500 });
+    anim(q(".eq-venc"), [{ transform: "translate(-50%,40px) scale(.6)", opacity: 0 }, { transform: "translate(-50%,0)", opacity: 1 }], { duration: 520, delay: 1000 });
   }
 }
 export function sair(raiz) {
@@ -405,6 +434,21 @@ const CSS_CARDS = `
 .lat-st .nc-v{font-size:52px;line-height:1}
 .lat-st small{font-size:17px;font-weight:600;letter-spacing:.2em;opacity:.85}
 /* matchup */
+.nc-eq .mu-lado{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;height:600px;padding:30px 24px}
+.eq-escbox{width:300px;height:300px;display:flex;align-items:center;justify-content:center;position:relative;z-index:2}
+.eq-esc{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 14px 22px rgba(0,0,0,.55))}
+.eq-ini{font-family:Anton,Impact,sans-serif;font-size:220px;color:#fff;opacity:.9}
+.eq-nome{position:relative;z-index:2;font-family:Anton,Impact,sans-serif;font-weight:400;color:#fff;text-transform:uppercase;letter-spacing:.02em;text-align:center;line-height:1.05;text-shadow:0 4px 14px rgba(0,0,0,.6)}
+.eq-perd{filter:grayscale(.75) brightness(.6)!important}
+.eq-venc{position:absolute;left:50%;bottom:-34px;transform:translateX(-50%);z-index:3;padding:12px 34px;border-radius:40px;font:700 30px Oswald,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:#1a1300;background:linear-gradient(180deg,#ffe47a,#f1b80d 60%,#c98d00);box-shadow:0 10px 26px rgba(0,0,0,.5),0 0 30px rgba(255,200,40,.55);white-space:nowrap}
+.eq-centro{padding:110px 26px 40px;text-align:center;color:#fff}
+.eq-sub{font:600 26px Oswald,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#cfd5dd;margin-top:10px;white-space:pre-line}
+.eq-fim{font:600 26px Oswald,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#cfd5dd;margin-top:-60px;margin-bottom:12px}
+.eq-placar{display:flex;align-items:center;justify-content:center;gap:28px;font-family:Anton,Impact,sans-serif}
+.eq-placar b{font-size:170px;line-height:1;font-weight:400;color:rgba(255,255,255,.6)}
+.eq-placar b.lider{color:#fff;text-shadow:0 0 30px rgba(255,255,255,.35)}
+.eq-placar span{font-size:60px;color:#8e959f}
+.eq-sets{margin-top:18px;font:600 30px Oswald,sans-serif;letter-spacing:.08em;color:#e3e7ec}
 .nc-mu{left:50%;top:52%;transform:translate(-50%,-50%);width:1560px;height:760px;display:grid;grid-template-columns:500px 1fr 500px;align-items:end}
 .mu-topo{position:absolute;left:50%;top:-78px;transform:translateX(-50%);text-align:center;white-space:nowrap}
 .mu-topo b{display:block;font-size:64px;letter-spacing:.04em;text-transform:uppercase;background:linear-gradient(180deg,#fff 0%,#eef1f5 45%,#a8b0bb 55%,#fff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 6px rgba(0,0,0,.7))}

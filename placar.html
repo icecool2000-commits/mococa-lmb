@@ -88,7 +88,7 @@ let BQ; try { BQ = await import("./basquete.js"); } catch (e) { BQ = await impor
 // cards de jogadores: &so=card (só os cards, fonte separada em tela cheia) ou &card=1 (junto com o placar)
 const qs = new URLSearchParams(location.search), COM_CARD = qs.get("so") === "card" || qs.get("card") === "1";
 // ?v= no import: o navegador do PRISM guarda arquivos em cache por muito tempo; mudou cards.js, suba VER_CARDS
-const VER_CARDS = "20261206b";
+const VER_CARDS = "20261206c";
 let K = null; if (COM_CARD) { try { K = await import("./cards.js?v=" + VER_CARDS); } catch (e) { try { K = await import("./js/cards.js?v=" + VER_CARDS); } catch (e2) { console.error(e2); } } }
 const q = new URLSearchParams(location.search), APP = q.get("app") || "biribol";
 if (q.get("pos") === "baixo") document.body.classList.add("baixo");
@@ -106,8 +106,8 @@ if (COM_CARD && K) { K.instalarEstilo(); document.body.classList.add("com-card")
 // (ou sozinho depois de "dur" segundos); os números acompanham a súmula/mesa do jogo em destaque em tempo real
 function pintarCard() {
   if (!palcoCard) return;
-  const man = E && E.card, manVivo = !!(man && man.on && (man.p || []).length && (!man.dur || Date.now() < (man.em || 0) + man.dur * 1000));
-  const ca = rodarAuto(), c = manVivo ? man : ca, vivo = manVivo || !!ca;
+  const man = E && E.card, manVivo = !!(man && man.on && ((man.p || []).length || man.modelo === "eq") && (!man.dur || Date.now() < (man.em || 0) + man.dur * 1000));
+  const ca = rodarAuto(), c = manVivo ? (man.modelo === "eq" ? eqManual(man) : man) : ca, vivo = manVivo || !!ca;
   if (!vivo) { if (cardEl) { const e = cardEl; cardEl = null; cardVer = null; K.sair(e); } return; }
   const st = (c.p || []).map(p => p && J && K.temStats(J, p.pid) ? K.statsJogo(J, p.pid) : null);
   if (cardEl && cardVer === c.ver) {
@@ -165,6 +165,19 @@ function chaveAuto() {
   if (E.sim) return "simb:" + (E.inicio || 0);
   return E.jogoId && J.id === E.jogoId ? (E.col || "") + "/" + E.torneioId + "/" + E.jogoId : null;
 }
+// equipes x equipes (card "eq"): VS da abertura ou placar final com o vencedor
+function timesCard(tipo) {
+  torneioCards(); if (!J || !core) return null;
+  const bir = !J.periodos && Array.isArray(J.sets), r = core.resultado(bir ? "biribol" : "basquete", J);
+  const lado = l => { const eq = eqDoLado(l), c = coresLado(l); return { nome: (eq && eq.nome) || (l === "a" ? E.nomeA : E.nomeB) || "", escudo: (eq && eq.escudo) || (l === "a" ? E.escudoA : E.escudoB) || null, c1: c[0], c2: c[1] }; };
+  let venc = r.venc ? (r.venc === J.a ? "a" : r.venc === J.b ? "b" : null) : null;
+  if (!venc && tipo === "fim" && !bir && r.pa !== r.pb) venc = r.pa > r.pb ? "a" : "b";
+  const sets = bir ? (J.sets || []).filter(x => x && (x.a || x.b)) : (J.periodos || []).filter(x => x && (x.a || x.b));
+  return { a: lado("a"), b: lado("b"), eq: tipo === "fim" ? "fim" : "vs", pa: bir ? r.sa : r.pa, pb: bir ? r.sb : r.pb, sets, venc,
+    sub: [E.torneioNome || (Tc && Tc.nome) || "", J.faseNome || ""].filter(Boolean).join("\n") };
+}
+// card manual de equipes: o desenho refaz quando chegam o jogo, os escudos ou o placar (rev muda junto)
+function eqManual(man) { const t = timesCard(man.eq); return { ...man, t, rev: man.rev + ":" + (t ? [t.a.nome, t.b.nome, !!t.a.escudo, !!t.b.escudo, t.pa, t.pb, t.venc, t.a.c1, t.b.c1].join("|") : "-") }; }
 let fotosPedidas = "";
 function rodarAuto() {
   const cfg = E && E.cardAuto;
@@ -177,6 +190,7 @@ function rodarAuto() {
   const rev = "auto" + it.id + ":" + fotosRev;
   if (autoItem === it && autoCard && autoCard.rev === rev) return autoCard;
   autoItem = it;
+  if (it.modelo === "eq") { const t = timesCard(it.eq); autoCard = t ? { on: true, modelo: "eq", estilo: cfg.estilo || "tv", transp: cfg.transp || 0, rot: it.rot, st: [], dur: 0, ver: "auto" + it.id, rev, em: it.em, p: [], t } : null; return autoCard; }
   const jg = jogosComAtual();
   const p = it.pids.map(pid => { const x = infoAtl(pid); if (!x) return null; pedirFotoA(pid); const f = fotosA[pid] || {}, c = coresLado(x.lado);
     return { pid, lado: x.lado, nome: x.nome || "", num: x.num ?? null, pos: f.pos || "", eq: x.eq || "", escudo: x.escudo, c1: c[0], c2: c[1], foto: f.foto || null, z: f.z ?? 1, x: f.x ?? 0, y: f.y ?? 0,

@@ -833,6 +833,12 @@ export function montarAoVivo(ctx) {
     try { await setDoc(refEstado, { card, atualizado: agora }, { merge: true }); toast(animar ? "Card na tela." : "Card atualizado na tela."); }
     catch (e) { console.error(e); toast("Não deu para mostrar o card. Verifique se você está logado como editor."); }
   }
+  // equipes x equipes (escudos): "vs" = abertura; "fim" = placar final e vencedor (o overlay monta com o jogo em destaque)
+  async function mostrarEquipes(tipo) {
+    const agora = Date.now(), card = { on: true, modelo: "eq", eq: tipo, estilo: cd.estilo || "tv", transp: cd.transp || 0, rot: tipo === "fim" ? "Fim de jogo" : "Hoje tem jogo", st: [], p: [], dur: tipo === "fim" ? 15 : 12, ver: agora, rev: agora, em: agora };
+    try { await setDoc(refEstado, { card, atualizado: agora }, { merge: true }); toast(tipo === "fim" ? "Placar final das equipes na tela (15 s)." : "VS das equipes na tela (12 s)."); }
+    catch (e) { console.error(e); toast("Não deu para mostrar. Verifique se você está logado como editor."); }
+  }
   async function ocultarCard() {
     try { await setDoc(refEstado, { card: { on: false, em: Date.now() } }, { merge: true }); toast("Card saindo da tela."); }
     catch (e) { console.error(e); toast("Não deu para ocultar."); }
@@ -865,10 +871,10 @@ export function montarAoVivo(ctx) {
         onchange: e => salvarAuto({ on: e.target.checked, estilo: cd.estilo || "tv", transp: cd.transp || 0, st: cd.st.slice(0, 3) }, e.target.checked ? "Cards automáticos ligados." : "Cards automáticos desligados.") }),
         h("b", { text: " Cards automáticos durante o jogo" })),
       h("div", { class: "nc-regras" },
-        regra("ini", "Começo do jogo: capitães frente a frente (20 s) e depois os destaques de cada equipe no torneio (12 s)"),
+        regra("ini", "Começo do jogo: VS com os escudos das equipes (12 s), capitães frente a frente (20 s) e os destaques de cada equipe no torneio (12 s)"),
         regra("pts", BIRC ? "A cada ponto marcado para um atleta na súmula: tarja inferior de quem marcou (8 s)" : "A cada cesta: tarja inferior de quem marcou (8 s)"),
         regra("q30", BIRC ? "Fim de cada set: card lateral do destaque do set (12 s) e frente a frente dos destaques de cada equipe no set (12 s)" : "Faltando 30 s de cada quarto: card lateral do destaque do quarto (12 s) e frente a frente dos destaques de cada equipe no quarto (12 s)"),
-        regra("fim", BIRC ? "Fim do jogo: card lateral do maior pontuador (12 s), frente a frente dos maiores pontuadores de cada equipe (12 s) e dos capitães (12 s)" : "Fim do jogo: card lateral do cestinha (12 s), frente a frente dos cestinhas de cada equipe (12 s) e dos capitães (12 s)")),
+        regra("fim", BIRC ? "Fim do jogo: card lateral do maior pontuador (12 s), frente a frente dos maiores pontuadores de cada equipe (12 s) e dos capitães (12 s) e, por último, o placar final com os escudos e o vencedor (15 s)" : "Fim do jogo: card lateral do cestinha (12 s), frente a frente dos cestinhas de cada equipe (12 s), dos capitães (12 s) e, por último, o placar final com os escudos e o vencedor (15 s)")),
       a.on && h("div", { class: "t-linha" },
         h("button", { type: "button", class: "ghost", onclick: () => salvarAuto({ abre: Date.now() }, "Abertura na live: capitães e destaques.") }, "▶ Abertura agora (capitães + destaques)"),
         h("button", { type: "button", class: "ghost", onclick: () => salvarAuto({ estilo: cd.estilo || "tv", transp: cd.transp || 0, st: cd.st.slice(0, 3) }, "Estilo, transparência e estatísticas dos automáticos atualizados.") }, "Usar estilo e estatísticas escolhidos acima")),
@@ -930,6 +936,8 @@ export function montarAoVivo(ctx) {
       h("div", { class: "t-linha" },
         h("button", { type: "button", onclick: () => mostrarCard(true) }, "▶ Mostrar na live"),
         h("button", { type: "button", class: "danger", onclick: ocultarCard }, "■ Ocultar card"),
+        h("button", { type: "button", class: "ghost", onclick: () => mostrarEquipes("vs") }, "🆚 VS das equipes"),
+        h("button", { type: "button", class: "ghost", onclick: () => mostrarEquipes("fim") }, "🏁 Placar final"),
         cardNoAr() && h("button", { type: "button", class: "ghost", onclick: () => mostrarCard(false) }, "Atualizar sem animar"),
         h("button", { type: "button", class: "ghost", onclick: () => { const e = cdPrev && cdPrev.firstChild; if (e) { e.classList.remove("nc-sem-anim"); e.getAnimations({ subtree: true }).forEach(a => a.cancel()); K.entrar(e); } } }, "Testar animação")),
       h("details", { class: "av-ov" }, h("summary", { text: "Link dos cards para o PRISM / OBS" }),
