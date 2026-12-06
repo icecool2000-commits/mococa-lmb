@@ -189,7 +189,69 @@ export function simNoTempo(esporte, E, agora) {
 // placar para o histórico: sets (ou pontos) e, se o jogo não terminou, o set em andamento
 const txtPlacar = p => !p ? null : p.grande.join(" x ") + (!p.fim && p.rotGrande === "Sets" && (p.atual[0] || p.atual[1]) ? " (" + p.atual.join("-") + " no " + p.rotAtual + ")" : "");
 
+/* ---------- várias transmissões ao mesmo tempo (ex.: Piscina 1 e Piscina 2) ----------
+   Transmissão 1 = ao_vivo/{app} (como sempre); a n-ésima = ao_vivo/{app}-tx{n}. Cada uma tem jogo em destaque, link da live,
+   placar da live (placar.html?app={app}&tx={n}), cards, simulação e histórico próprios. ao_vivo/{app}.nTx = quantas existem.
+   segue = "Piscina 1": quando um jogo daquela piscina/quadra começa na súmula, a transmissão troca para ele sozinha. */
+export const docTx = (app, n) => n > 1 ? app + "-tx" + n : app;
 export function montarAoVivo(ctx) {
+  const h = ctx.h || hLocal, { db, toast } = ctx, { doc, onSnapshot, setDoc } = ctx.fs, BASE = ctx.app;
+  const insts = {}, MAX = 4, lsK = "av-tx:" + BASE;
+  let nTx = 1, atual = 1, escolheu = false;
+  try { const v = +localStorage.getItem(lsK); if (v > 0) { atual = v; escolheu = true; } } catch (e) {}
+  const sec = h("section", { class: "t-col av-multi" }), barra = h("div", { class: "t-col" }), slot = h("div", { class: "t-col" });
+  sec.append(barra, slot);
+  const nomeTx = n => { const E = insts[n] && insts[n].estado(); return (E && E.nomeTx) || "Transmissão " + n; };
+  const vivoTx = n => { const E = insts[n] && insts[n].estado(); return !!(E && E.aoVivo); };
+  const outras = n => Object.keys(insts).map(Number).filter(k => k !== n && k <= nTx).map(k => ({ n: k, nome: nomeTx(k), E: insts[k].estado() }));
+  function inst(n) {
+    if (!insts[n]) insts[n] = montarTx({ ...ctx, app: docTx(BASE, n), appBase: BASE, tx: n, canalDe: n > 1 ? BASE : ctx.canalDe, outrasTx: () => outras(n), multi: () => nTx > 1,
+      nomeTx: () => nomeTx(n), mudou: () => { pintarBarra(); }, mudouVivo: () => { pintarBarra(); if (ctx.mudouVivo) ctx.mudouVivo(); } });
+    return insts[n];
+  }
+  inst(1);
+  onSnapshot(doc(db, "ao_vivo", BASE), s => {
+    const v = Math.min(MAX, Math.max(1, +((s.exists() && s.data().nTx) || 1)));
+    if (v === nTx && insts[v]) return;
+    nTx = v; for (let n = 1; n <= nTx; n++) inst(n);
+    if (atual > nTx) atual = 1;
+    if (!escolheu) { const vv = [...Array(nTx)].map((_, i) => i + 1).find(vivoTx); if (vv) atual = vv; }
+    if (sec.isConnected) tela();
+  }, () => {});
+  function escolher(n) { atual = n; escolheu = true; try { localStorage.setItem(lsK, String(n)); } catch (e) {} tela(); }
+  async function mudarN(v) { try { await setDoc(doc(db, "ao_vivo", BASE), { nTx: v }, { merge: true }); } catch (e) { console.error(e); toast("Não deu para salvar. Verifique se você está logado como editor."); } }
+  function pintarBarra() {
+    barra.textContent = "";
+    const ed = ctx.podeEditar();
+    if (nTx < 2 && !ed) return;
+    const chips = h("div", { class: "chips av-txs" }, [...Array(nTx)].map((_, i) => i + 1).map(n =>
+      h("button", { type: "button", "aria-pressed": String(n === atual), class: vivoTx(n) ? "av-txvivo" : null, onclick: () => escolher(n) }, (vivoTx(n) ? "● " : "") + nomeTx(n))),
+      ed && nTx < MAX && h("button", { type: "button", class: "ghost", onclick: () => { mudarN(nTx + 1); atual = nTx + 1; escolheu = true; } }, "+ Transmissão"));
+    const card = h("div", { class: "t-card av-txcard" }, chips);
+    if (ed && nTx > 1) {
+      const E = insts[atual] && insts[atual].estado();
+      card.append(h("div", { class: "t-linha" },
+        h("label", { class: "t-lbl", style: "flex:1" }, "Nome desta transmissão", h("input", { value: (E && E.nomeTx) || "", placeholder: (ctx.esporte === "biribol" ? "Piscina " : "Quadra ") + atual, maxlength: 30,
+          onchange: e => setDoc(doc(db, "ao_vivo", docTx(BASE, atual)), { nomeTx: e.target.value.trim() }, { merge: true }).catch(er => { console.error(er); toast("Não deu para salvar."); }) })),
+        atual === nTx && !vivoTx(nTx) && h("button", { type: "button", class: "ghost t-mini", onclick: () => { atual = nTx - 1; mudarN(nTx - 1); } }, "Tirar esta transmissão")),
+        h("p", { class: "cap", text: "Cada transmissão tem o seu jogo, o seu link da live, o seu link do placar para o PRISM/OBS e os seus cards. No YouTube, cada live usa a sua chave de transmissão; cole o link de cada live aqui para cada uma mostrar o vídeo certo." }));
+    } else if (ed) card.append(h("p", { class: "cap", text: "Dois jogos ao mesmo tempo (duas piscinas/quadras)? Toque em \"+ Transmissão\": cada uma tem o seu jogo, placar e cards." }));
+    barra.append(card);
+  }
+  function tela() {
+    pintarBarra();
+    const I = inst(atual), el = I.tela();
+    if (slot.firstChild !== el) { slot.textContent = ""; slot.append(el); }
+    return sec;
+  }
+  // a súmula avisa quando um jogo começa: a transmissão que segue aquela piscina/quadra troca para ele
+  function jogoComecou(T, j, forcar) {
+    for (let n = 1; n <= nTx; n++) if (insts[n]) insts[n].seguir(T, j, forcar);
+  }
+  return { tela, elemento: sec, estado: () => { for (let n = 1; n <= nTx; n++) if (vivoTx(n)) return insts[n].estado(); return insts[1].estado(); }, jogoComecou };
+}
+
+function montarTx(ctx) {
   const h = ctx.h || hLocal, MANUAL = !!ctx.placarManual;
   const { db, toast, esporte, col } = ctx, { collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc } = ctx.fs;
   const APP = ctx.app, refEstado = doc(db, "ao_vivo", APP), podeEditar = () => ctx.podeEditar();
@@ -216,9 +278,10 @@ export function montarAoVivo(ctx) {
   const linkCanal = () => canalHandle() ? "https://www.youtube.com/@" + canalHandle() : canalId() ? "https://www.youtube.com/channel/" + canalId() : "";
   const linkLive = () => E && E.videoId ? "https://www.youtube.com/watch?v=" + E.videoId : canalHandle() ? "https://www.youtube.com/@" + canalHandle() + "/live" : canalId() ? "https://www.youtube.com/channel/" + canalId() + "/live" : "";
   const igUser = () => ((E && E.igUsuario) || ctx.instagram || "").replace(/^@/, "");
-  const urlPlacar = () => { try { return new URL("placar.html?app=" + APP, location.href).href; } catch (e) { return "placar.html?app=" + APP; } };
+  const qTx = "placar.html?app=" + (ctx.appBase || APP) + (ctx.tx > 1 ? "&tx=" + ctx.tx : "");
+  const urlPlacar = () => { try { return new URL(qTx, location.href).href; } catch (e) { return qTx; } };
 
-  onSnapshot(refEstado, s => { const antes = !!(E && E.aoVivo); E = s.exists() ? s.data() : null; if (antes !== !!(E && E.aoVivo) && ctx.mudouVivo) setTimeout(ctx.mudouVivo, 0); carregou = true; painelSujo = true; seguirJogo(); atualizar(); }, e => { console.error(e); carregou = true; atualizar(); });
+  onSnapshot(refEstado, s => { const antes = !!(E && E.aoVivo); E = s.exists() ? s.data() : null; if (antes !== !!(E && E.aoVivo) && ctx.mudouVivo) setTimeout(ctx.mudouVivo, 0); carregou = true; painelSujo = true; seguirJogo(); atualizar(); if (ctx.mudou) ctx.mudou(); }, e => { console.error(e); carregou = true; atualizar(); });
   // outro app com o mesmo canal (ex.: Mococa LMB usa o canal da Liga): se aqui não tiver canal, usa o de lá
   if (ctx.canalDe) onSnapshot(doc(db, "ao_vivo", ctx.canalDe), s => { const d = s.exists() ? s.data() : {}; if (d.canalId) padrao.id = d.canalId; if (d.canalHandle) padrao.handle = d.canalHandle; painelSujo = true; atualizar(); }, () => {});
   onSnapshot(collection(db, "ao_vivo", APP, "historico"), s => { hist = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.inicio || 0) - (a.inicio || 0)); atualizar(); }, e => console.error(e));
@@ -292,7 +355,7 @@ export function montarAoVivo(ctx) {
     const vivo = E && E.aoVivo;
     return h("div", { class: "t-card av-cab" + (vivo ? " on" : "") },
       h("div", { class: "t-linha t-entre" },
-        h("span", { class: "av-sinal" + (vivo ? " on" : "") }, vivo ? "● AO VIVO" : "Fora do ar"),
+        h("span", { class: "av-sinal" + (vivo ? " on" : "") }, (vivo ? "● AO VIVO" : "Fora do ar") + (ctx.multi && ctx.multi() ? " · " + ctx.nomeTx() : "")),
         vivo && E.inicio && h("span", { class: "cap", text: "desde " + dataHora(E.inicio).slice(11) })),
       h("h3", { text: vivo ? (E.titulo || "Transmissão ao vivo") : "Nenhuma transmissão agora" }),
       !vivo && h("p", { class: "cap", text: "Quando o organizador começar uma transmissão, o vídeo e o placar aparecem aqui. As transmissões passadas ficam na lista abaixo." }),
@@ -390,6 +453,19 @@ export function montarAoVivo(ctx) {
     return f;
   }
 
+  /* ---------- várias transmissões: piscina/quadra de cada jogo (j.quadra) ---------- */
+  const emOutra = id => { const o = (ctx.outrasTx ? ctx.outrasTx() : []).find(x => x.E && x.E.aoVivo && x.E.jogoId === id); return o ? o.nome : ""; };
+  const quadrasDe = js => [...new Set(js.map(j => (j.quadra || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+  const proximoDa = (js, q) => js.find(j => j.quadra === q && j.status === "andamento") || js.find(j => j.quadra === q && j.status !== "encerrado");
+  // chamado pela súmula: um jogo da piscina/quadra que esta transmissão segue começou (ou foi aberto)
+  function seguir(T, j, forcar) {
+    if (MANUAL || !podeEditar() || !E || !E.aoVivo || !E.segue || E.sim || E.simBq || !T || !j || j.quadra !== E.segue || E.jogoId === j.id) return;
+    if (!forcar) { const cur = (ctx.jogos() || []).find(x => x.id === E.jogoId); if (cur && cur.status === "andamento" && cur.quadra === E.segue) return; }
+    const eq = id => T.equipes.find(e => e.id === id) || {};
+    setDoc(refEstado, { col, torneioId: T.id, torneioNome: T.nome, jogoId: j.id, nomeA: eq(j.a).nome || null, nomeB: eq(j.b).nome || null, escudoA: eq(j.a).escudo || null, escudoB: eq(j.b).escudo || null,
+      rotulo: rotuloJogo(T, j), atualizado: Date.now() }, { merge: true }).then(() => toast((ctx.nomeTx ? ctx.nomeTx() : "A transmissão") + " passou para " + (eq(j.a).nome || "") + " x " + (eq(j.b).nome || "") + "."), e => console.error(e));
+  }
+
   /* ---------- organizador / editores ---------- */
   function jogosDisponiveis() {
     const T = ctx.torneio(), js = (ctx.jogos() || []).filter(j => j.a && j.b && !j.wo && !j.previsto);
@@ -398,9 +474,10 @@ export function montarAoVivo(ctx) {
   }
   function painelEditor() {
     const vivo = E && E.aoVivo, { T, js } = jogosDisponiveis();
-    if (!rasc || rasc.vivo !== !!vivo) rasc = { vivo: !!vivo, titulo: vivo ? E.titulo || "" : (T ? T.nome : ""), jogoId: E && E.jogoId && E.torneioId === (T && T.id) ? E.jogoId : (js[0] && js[0].status === "andamento" ? js[0].id : ""), link: vivo && E.videoId ? "https://youtu.be/" + E.videoId : "", ig: vivo ? !!E.igAtivo : false, igUser: igUser(),
+    if (!rasc || rasc.vivo !== !!vivo) rasc = { vivo: !!vivo, titulo: vivo ? E.titulo || "" : (T ? T.nome : ""), jogoId: E && E.jogoId && E.torneioId === (T && T.id) ? E.jogoId : ((js.find(j => j.status === "andamento" && !emOutra(j.id)) || {}).id || ""), segue: E && E.segue || "", link: vivo && E.videoId ? "https://youtu.be/" + E.videoId : "", ig: vivo ? !!E.igAtivo : false, igUser: igUser(),
       nomeA: E && E.manual && E.manual.nomeA || "Time A", nomeB: E && E.manual && E.manual.nomeB || "Time B", rotulo: vivo && E.rotulo || ctx.rotuloManual || "Rachão" };
     const nome = id => (T && T.equipes.find(e => e.id === id) || {}).nome || "—";
+    const quadras = quadrasDe(js), outraDe = id => { const o = emOutra(id); return o ? " (na " + o + ")" : ""; };
     const f = h("form", { class: "t-card t-form", onsubmit: e => { e.preventDefault(); iniciar(T, js); } },
       h("h3", { text: vivo ? "Transmissão no ar" : "Começar transmissão" }),
       !vivo && h("p", { class: "cap", text: "1) Comece a live no YouTube (celular, Streamlabs, Prism ou OBS). 2) Aqui, escolha o jogo e toque em Começar: todos veem o vídeo e o placar da súmula no app." }),
@@ -414,7 +491,12 @@ export function montarAoVivo(ctx) {
       !MANUAL && h("label", { class: "t-lbl" }, "Jogo em destaque (placar ao vivo)",
         h("select", { id: "av-jogo", onchange: e => rasc.jogoId = e.target.value },
           h("option", { value: "", selected: !rasc.jogoId }, "Nenhum (só o vídeo)"),
-          js.map(j => h("option", { value: j.id, selected: rasc.jogoId === j.id }, (j.status === "andamento" ? "● " : j.status === "encerrado" ? "✓ " : "") + nome(j.a) + " x " + nome(j.b) + " — " + rotuloJogo(T, j))))),
+          js.map(j => h("option", { value: j.id, selected: rasc.jogoId === j.id }, (j.status === "andamento" ? "● " : j.status === "encerrado" ? "✓ " : "") + nome(j.a) + " x " + nome(j.b) + " — " + rotuloJogo(T, j) + (j.quadra ? " · " + j.quadra : "") + outraDe(j.id))))),
+      !MANUAL && quadras.length > 0 && h("label", { class: "t-lbl" }, "Seguir sozinha a " + (BIRC ? "piscina" : "quadra"),
+        h("select", { onchange: e => { rasc.segue = e.target.value; } },
+          h("option", { value: "", selected: !rasc.segue }, "Não (eu escolho o jogo)"),
+          quadras.map(q => h("option", { value: q, selected: rasc.segue === q }, q)))),
+      !MANUAL && rasc.segue && h("p", { class: "cap", text: "Quando o próximo jogo da " + rasc.segue + " começar na súmula (primeiro ponto), esta transmissão passa para ele sozinha: placar, cards e escudos." }),
       h("label", { class: "t-lbl" }, "Link da live no YouTube (opcional)", h("input", { id: "av-link", value: rasc.link, oninput: e => rasc.link = e.target.value, placeholder: "Vazio = live atual do canal" })),
       h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: rasc.ig, onchange: e => { rasc.ig = e.target.checked; painelSujo = true; atualizar(); } }), "Também ao vivo no Instagram"),
       rasc.ig && h("label", { class: "t-lbl" }, "Perfil do Instagram", h("input", { id: "av-ig", value: rasc.igUser, oninput: e => rasc.igUser = e.target.value, placeholder: "usuario" })),
@@ -422,6 +504,7 @@ export function montarAoVivo(ctx) {
         h("button", { type: "submit" }, vivo ? "Atualizar" : "Começar transmissão"),
         vivo && h("button", { type: "button", class: "danger", onclick: ev => { if (ctx.perguntar) return ctx.perguntar("Encerrar a transmissão? Ela vai para a lista de transmissões passadas.", encerrar, "Encerrar");
           const b = ev.currentTarget; if (b.dataset.armado) return encerrar(); b.dataset.armado = "1"; b.textContent = "Toque de novo para encerrar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Encerrar transmissão"; }, 4000); } }, "Encerrar transmissão")),
+      ctx.multi && ctx.multi() && !rasc.link && h("p", { class: "cap av-aviso", text: "Com duas transmissões ao mesmo tempo, cole o link desta live: o \"live atual do canal\" mostra só uma delas." }),
       vivo && !E.videoId && h("p", { class: "cap", text: E.videoIdAuto ? "Vídeo da live identificado: ele entra no histórico ao encerrar." : "Dica: cole o link da live para o histórico guardar o vídeo certo (ou abra esta aba durante a live para o app identificar sozinho)." }));
     return f;
   }
@@ -429,7 +512,7 @@ export function montarAoVivo(ctx) {
     const link = rasc.link.trim(), vid = lerVideo(link);
     if (link && !vid) { toast("Não reconheci esse link do YouTube."); return; }
     if (!canalId() && !vid) toast("Cadastre o canal do YouTube (abaixo) ou cole o link da live para o vídeo aparecer.");
-    const j = js.find(x => x.id === rasc.jogoId), nome = id => (T && T.equipes.find(e => e.id === id) || {}).nome || "";
+    const j = js.find(x => x.id === rasc.jogoId) || (rasc.segue ? proximoDa(js, rasc.segue) : null), nome = id => (T && T.equipes.find(e => e.id === id) || {}).nome || "";
     const escudo = id => (T && T.equipes.find(e => e.id === id) || {}).escudo || null;
     const vivoAntes = E && E.aoVivo;
     const d = {
@@ -438,7 +521,7 @@ export function montarAoVivo(ctx) {
       col, torneioId: j && T ? T.id : null, torneioNome: j && T ? T.nome : null, jogoId: j ? j.id : null,
       nomeA: j ? nome(j.a) : null, nomeB: j ? nome(j.b) : null, rotulo: j ? rotuloJogo(T, j) : null, esporte,
       escudoA: j ? escudo(j.a) : null, escudoB: j ? escudo(j.b) : null,
-      marca: ctx.marca || null, autor: ctx.autor ? ctx.autor() || null : null, atualizado: Date.now()
+      marca: ctx.marca || null, autor: ctx.autor ? ctx.autor() || null : null, atualizado: Date.now(), segue: MANUAL ? null : rasc.segue || null
     };
     if (!vivoAntes) d.videoIdAuto = null;
     d.sim = null; d.simBq = null;
@@ -950,5 +1033,5 @@ export function montarAoVivo(ctx) {
     return det;
   }
 
-  return { tela, elemento: sec, estado: () => E };
+  return { tela, elemento: sec, estado: () => E, seguir };
 }

@@ -91,6 +91,8 @@ const qs = new URLSearchParams(location.search), COM_CARD = qs.get("so") === "ca
 const VER_CARDS = "20261206c";
 let K = null; if (COM_CARD) { try { K = await import("./cards.js?v=" + VER_CARDS); } catch (e) { try { K = await import("./js/cards.js?v=" + VER_CARDS); } catch (e2) { console.error(e2); } } }
 const q = new URLSearchParams(location.search), APP = q.get("app") || "biribol";
+// &tx=2: segunda transmissão ao mesmo tempo (ex.: Piscina 2) = documento ao_vivo/{app}-tx2
+const TX = Math.max(1, parseInt(q.get("tx") || "1", 10) || 1), DOC = TX > 1 ? APP + "-tx" + TX : APP;
 if (q.get("pos") === "baixo") document.body.classList.add("baixo");
 if (q.get("compacto") === "1") document.body.classList.add("compacto");
 // rodízio: &rodizio=1 mostra a piscina junto do placar; &so=rodizio mostra só a piscina (para um widget separado)
@@ -293,7 +295,7 @@ setInterval(() => { if (!J || !(J.mesa || J.mrel) || !$("relj")) return; const r
 let passos = -1;
 setInterval(() => { if (E && E.aoVivo && E.simBq && E.simBq.parado == null) pintar(); }, 1000); // simulação do basquete anda pelo relógio
 setInterval(() => { if (!E || !E.aoVivo || !E.simAuto) return; const n = av.simPassos(E, Date.now()); if (n !== passos) { passos = n; pintar(); } }, 1000);
-onSnapshot(doc(db, "ao_vivo", APP), s => {
+onSnapshot(doc(db, "ao_vivo", DOC), s => {
   E = s.exists() ? s.data() : null;
   if (K) K.definirEsporte((E && E.esporte) || (APP.startsWith("bas") || APP.startsWith("aem") ? "basquete" : "biribol"));
   const k = E && E.torneioId && E.jogoId ? (E.col) + "/" + E.torneioId + "/" + E.jogoId : "";

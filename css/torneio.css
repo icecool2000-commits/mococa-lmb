@@ -503,3 +503,10 @@ td.t-am{color:#b38900;font-weight:700}td.t-vm{color:#e0282e;font-weight:700}
 .t-fotobtn{width:34px;height:34px;padding:0;border-radius:50%;border:2px dashed var(--line);background:transparent;font-size:15px;line-height:1;overflow:hidden;display:inline-flex;align-items:center;justify-content:center}
 .t-fotobtn.tem{border:2px solid var(--accent,#2b86c4);background:#0002}
 .t-fotobtn img{width:100%;height:100%;object-fit:cover;object-position:50% 12%}
+/* várias transmissões (Piscina 1 / Piscina 2) */
+.av-txcard{gap:10px}
+.av-txs button.av-txvivo{border-color:#e0282e;color:#e0282e}
+.av-txs button.av-txvivo[aria-pressed="true"]{background:#e0282e;color:#fff}
+.av-aviso{color:#c9860b}
+.t-quadra{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);margin-left:4px}
+.t-uso{border:1px solid #c9860b;background:color-mix(in srgb,#c9860b 12%,transparent);border-radius:10px;padding:8px 10px;font-size:13px}

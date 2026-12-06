@@ -47,8 +47,14 @@ export function montarTorneio(ctx) {
   const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
   const fmtDia = s => { if (!s) return ""; const [y, m, d] = s.split("-").map(Number); return DIAS[new Date(y, m - 1, d).getDay()] + " " + pad(d) + "/" + pad(m); };
   const localJogo = j => { const et = T.etapas[j.etapa] || {}; return (et.localUnico === false && j.local) || et.local || j.local || ""; };
-  const quandoCurto = j => { const et = T.etapas[j.etapa] || {}; if (!j.data && !j.hora) return ""; return [fmtDia(j.data || et.data), j.hora || et.hora, et.localUnico === false && j.local && j.local !== et.local ? j.local : ""].filter(Boolean).join(" · "); };
-  const quandoCompleto = j => { const et = T.etapas[j.etapa] || {}; return [fmtData(j.data || et.data), j.hora || et.hora, localJogo(j)].filter(Boolean).join(" · "); };
+  const quandoCurto = j => { const et = T.etapas[j.etapa] || {}; return [j.data || j.hora ? fmtDia(j.data || et.data) : "", j.data || j.hora ? j.hora || et.hora : "", et.localUnico === false && j.local && j.local !== et.local ? j.local : "", j.quadra || ""].filter(Boolean).join(" · "); };
+  const quandoCompleto = j => { const et = T.etapas[j.etapa] || {}; return [fmtData(j.data || et.data), j.hora || et.hora, localJogo(j), j.quadra || ""].filter(Boolean).join(" · "); };
+  // piscina/quadra de cada jogo (j.quadra = "Piscina 1"): jogos ao mesmo tempo em lugares diferentes, cada um com sua mesa e sua transmissão
+  const QUADRA = esporte === "biribol" ? "Piscina" : "Quadra";
+  const quadrasSug = () => [...new Set([QUADRA + " 1", QUADRA + " 2", ...jogos.map(j => (j.quadra || "").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+  const dlQuadras = () => h("datalist", { id: "t-quadra-dl" }, quadrasSug().map(n => h("option", { value: n })));
+  // aparelho deste mesário (para avisar quando a mesma súmula está aberta em outro aparelho)
+  const DISP = (() => { try { let v = localStorage.getItem("t-disp"); if (!v) { v = Math.random().toString(36).slice(2, 10); localStorage.setItem("t-disp", v); } return v; } catch (e) { return "x"; } })();
   // capitão de cada equipe (equipe.capitao = id do atleta) aparece como "(C)" em todo lugar; técnico = equipe.tecnico
   const capTag = (e, a) => e && a && e.capitao === a.id ? " (C)" : "";
   const atletaDe = aid => { for (const e of (T ? T.equipes : [])) { const a = (e.atletas || []).find(x => x.id === aid); if (a) return { ...a, nome: a.nome + capTag(e, a), eid: e.id, enome: e.nome }; } return null; };
@@ -486,13 +492,17 @@ export function montarTorneio(ctx) {
   // dupla de arbitragem do jogo, na súmula
   function blocoArbitragem(j, ed) {
     const A = j.arbitros || {}, nomes = arbitrosDoTorneio();
-    if (!ed) return (A.a1 || A.a2) ? h("p", { class: "cap t-arbro", text: "Arbitragem: " + [A.a1 && "1º árbitro " + A.a1, A.a2 && "2º árbitro " + A.a2].filter(Boolean).join(" · ") }) : null;
+    if (!ed) return (A.a1 || A.a2 || j.mesario) ? h("p", { class: "cap t-arbro", text: "Arbitragem: " + [A.a1 && "1º árbitro " + A.a1, A.a2 && "2º árbitro " + A.a2, j.mesario && "mesário " + j.mesario].filter(Boolean).join(" · ") }) : null;
     const dl = h("datalist", { id: "t-arb-dl" }, nomes.map(n => h("option", { value: n })));
     const campo = (k, rot) => h("label", { class: "t-lbl" }, rot, h("input", { value: A[k] || "", maxlength: 40, list: "t-arb-dl", placeholder: nomes.length ? "Escolha ou digite" : "Nome do árbitro", autocomplete: "off",
       onchange: e => { const v = e.target.value.trim().replace(/\s+/g, " ").slice(0, 40); j.arbitros = { ...(j.arbitros || {}), [k]: v };
         if (v && !(T.arbitros || []).some(x => x.toLowerCase() === v.toLowerCase())) salvarTorneio({ arbitros: [...(T.arbitros || []), v] });
         salvarSumula(true); } }));
-    return h("div", { class: "t-arb" }, h("b", { text: "Dupla de arbitragem" }), h("div", { class: "t-arblin" }, campo("a1", "1º árbitro"), campo("a2", "2º árbitro")), dl,
+    const txt = (k, rot, ph, lista) => h("label", { class: "t-lbl" }, rot, h("input", { value: j[k] || "", maxlength: 40, placeholder: ph, list: lista || null, autocomplete: "off",
+      onchange: e => { j[k] = e.target.value.trim().replace(/\s+/g, " ").slice(0, 40); salvarSumula(true); if (k === "quadra" && AV && AV.jogoComecou) AV.jogoComecou(T, j, false); } }));
+    return h("div", { class: "t-arb" }, h("b", { text: "Mesa do jogo" }),
+      h("div", { class: "t-arblin" }, txt("quadra", QUADRA, QUADRA + " 1", "t-quadra-dl"), txt("mesario", "Mesário / anotador", "Nome de quem marca")), dlQuadras(),
+      h("div", { class: "t-arblin" }, campo("a1", "1º árbitro"), campo("a2", "2º árbitro")), dl,
       !(A.a1 && A.a2) && h("p", { class: "cap", text: "Os dois árbitros saem na súmula em PDF/Excel, com o espaço para assinatura." }));
   }
   function mudarAtleta(eid, aid, campos) {
@@ -601,13 +611,16 @@ export function montarTorneio(ctx) {
     const um = et.localUnico !== false;
     return h("details", { class: "t-card t-jogos t-agenda" },
       h("summary", null, "Datas, horários e locais dos jogos"),
+      h("p", { class: "cap", text: "Jogos ao mesmo tempo? Escolha a " + QUADRA.toLowerCase() + " de cada jogo (" + QUADRA + " 1, " + QUADRA + " 2…): aparece no cartão do jogo e na súmula, e a transmissão de cada " + QUADRA.toLowerCase() + " pode seguir os jogos dela sozinha (aba Ao vivo)." }),
       h("p", { class: "cap", text: um ? "Todos os jogos em " + (et.local || "local a definir") + ". Para cada jogo ter o seu local, desmarque \"Todos os jogos neste local\" em Torneio → Editar." : "Cada jogo tem data, horário e local próprios. Em branco, vale o da etapa (" + [et.local, fmtData(et.data), et.hora].filter(Boolean).join(" · ") + ")." }),
       lista.map(j => h("div", { class: "t-ag" },
         h("span", { class: "t-agtit", text: (j.faseNome || "") + ": " + (j.a ? eqNome(j.a) : j.rotA || "A definir") + " x " + (j.b ? eqNome(j.b) : j.rotB || "A definir") }),
         h("div", { class: "t-aglin" },
           h("input", { type: "date", value: j.data || "", "aria-label": "Data do jogo", onchange: e => salvar(j, "data", e.target.value) }),
           h("input", { type: "time", value: j.hora || "", "aria-label": "Horário do jogo", onchange: e => salvar(j, "hora", e.target.value) }),
-          !um && h("input", { value: j.local || "", placeholder: et.local || "Local", maxlength: 40, "aria-label": "Local do jogo", onchange: e => salvar(j, "local", e.target.value.trim()) })))));
+          !um && h("input", { value: j.local || "", placeholder: et.local || "Local", maxlength: 40, "aria-label": "Local do jogo", onchange: e => salvar(j, "local", e.target.value.trim()) }),
+          h("input", { class: "t-agq", value: j.quadra || "", placeholder: QUADRA, maxlength: 24, list: "t-quadra-dl", "aria-label": QUADRA + " do jogo", autocomplete: "off", onchange: e => salvar(j, "quadra", e.target.value.trim().replace(/\s+/g, " ")) })))),
+      dlQuadras());
   }
 
   /* ---------- chave personalizada: jogos montados à mão (Jogo 1, Jogo 2, vencedor/perdedor de outro jogo) ---------- */
@@ -1076,10 +1089,23 @@ export function montarTorneio(ctx) {
   }
 
   /* ---------- súmula ---------- */
-  function abrirSumula(jid) { sumulaJid = jid; sumulaLocal = JSON.parse(JSON.stringify(jogos.find(j => j.id === jid))); modoCorrigir = false; periodoSel = (sumulaLocal && sumulaLocal.mesa && sumulaLocal.mesa.q) || null;
+  function abrirSumula(jid) { marcarUso(jid); sumulaJid = jid; sumulaLocal = JSON.parse(JSON.stringify(jogos.find(j => j.id === jid))); modoCorrigir = false;
+    if (podeEditar() && sumulaLocal && sumulaLocal.status !== "encerrado" && AV && AV.jogoComecou) AV.jogoComecou(T, sumulaLocal, false); periodoSel = (sumulaLocal && sumulaLocal.mesa && sumulaLocal.mesa.q) || null;
     if (!BIR) { aplicarTempos(); if (!cron.rodando) cron.rest = BQ.duracaoQ(periodoSel || "1Q"); }
     if (MESA && sumulaLocal && sumulaLocal.mesa) { pararCron(); BQ.pararTudo(); const r = BQ.restaurar(sumulaLocal.mesa); if (r) cron.rest = r.rest; }
     render(); }
+  // súmula aberta por um editor: j.uso = { por, disp, em } (só ao abrir e ao fechar; sem ficar gravando)
+  let usoJid = null;
+  function marcarUso(jid) {
+    if (!podeEditar()) return;
+    if (usoJid && usoJid !== jid) { const ant = jogos.find(x => x.id === usoJid); if (ant && ant.uso && ant.uso.disp === DISP) updateDoc(jogoRef(usoJid), { uso: null }).catch(() => {}); }
+    usoJid = jid;
+    const outro = jid && (jogos.find(x => x.id === jid) || {}).uso;
+    if (jid && outro && outro.disp !== DISP && Date.now() - (outro.em || 0) < 6 * 3600e3) return; // já aberta em outro aparelho: só avisa
+    if (jid) { const a = ctx.autor ? ctx.autor() || "" : ""; updateDoc(jogoRef(jid), { uso: { por: a.split("@")[0] || "editor", disp: DISP, em: Date.now() } }).catch(() => {}); }
+  }
+  const avisoUso = j => { const u = j.uso; if (!u || u.disp === DISP || Date.now() - (u.em || 0) > 6 * 3600e3) return null;
+    return h("p", { class: "t-uso", text: "⚠ Esta súmula também está aberta no aparelho de " + (u.por || "outro editor") + " (desde " + new Date(u.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + "). Os pontos aparecem nos dois na hora, mas o ideal é marcar em um aparelho só por jogo." }); };
   let modoCorrigir = false, ladoSel = "a", somaPlacar = true, periodoSel = null, cron = { rest: 600, rodando: false, t: null };
   // tempo dos quartos e da prorrogação deste torneio (minutos; padrão 10 e 5)
   const minQ = () => (T && Number(T.minQuarto) > 0 ? Number(T.minQuarto) : 10), minP = () => (T && Number(T.minProrrog) > 0 ? Number(T.minProrrog) : 5);
@@ -1087,7 +1113,9 @@ export function montarTorneio(ctx) {
 
   function salvarSumula(imediato) {
     const j = sumulaLocal; clearTimeout(salvarTimer);
+    const antes = jogos.find(x => x.id === j.id), comecou = j.status === "andamento" && (!antes || antes.status !== "andamento");
     const enviar = () => { salvarTimer = null; const { id, ...d } = j; setDoc(jogoRef(id), d).then(() => propagar(j)).catch(e => { console.error(e); toast("Não deu para salvar o placar."); }); };
+    if (comecou && AV && AV.jogoComecou) AV.jogoComecou(T, j, true);
     if (imediato) enviar(); else salvarTimer = setTimeout(enviar, 500);
     render();
   }
@@ -1101,12 +1129,13 @@ export function montarTorneio(ctx) {
     const j = sumulaLocal; if (!j) { sumulaJid = null; return null; }
     const ed = podeEditar() && j.a && j.b, r = res(j), fim = j.status === "encerrado";
     const et = T.etapas[j.etapa] || {};
-    const fechar = () => { if (salvarTimer) salvarSumula(true); sumulaJid = null; sumulaLocal = null; pararCron(); BQ.pararTudo(); render(); };
+    const fechar = () => { if (salvarTimer) salvarSumula(true); marcarUso(null); sumulaJid = null; sumulaLocal = null; pararCron(); BQ.pararTudo(); render(); };
     const painel = h("div", { class: "t-sumula", role: "dialog", "aria-label": "Súmula do jogo" });
     painel.append(h("div", { class: "t-sum-topo" },
       h("button", { type: "button", class: "ghost t-mini", onclick: fechar }, "← Voltar"),
       h("span", { class: "cap", text: [j.faseNome, et.nome, quandoCompleto(j)].filter(Boolean).join(" · ") }),
       h("span", { class: "t-pill" + (fim ? " ok" : j.status === "andamento" ? " and" : ""), text: fim ? "Encerrado" : j.status === "andamento" ? "Em andamento" : "Agendado" })));
+    if (ed && !fim) { const u = avisoUso(j); if (u) painel.append(u); }
     // placar no topo: no biribol com rodízio, cada equipe aparece do lado em que está na piscina
     const ladoTopo = BIR && ROD ? R.ordemLados(j.rodizio, Math.max(0, (j.sets || []).length - 1)) : ["a", "b"];
     const peTopo = l => h("div", { class: "t-pe" + (fim && r.venc === j[l] ? " venc" : "") }, escudoDe(j[l]) && h("img", { class: "t-esc t-esc-g", src: escudoDe(j[l]), alt: "" }), h("span", { text: eqNome(j[l]) }), h("b", { text: BIR ? (l === "a" ? r.sa : r.sb) : (l === "a" ? r.pa : r.pb) }));

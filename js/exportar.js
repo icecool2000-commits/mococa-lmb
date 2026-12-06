@@ -105,7 +105,7 @@ export function montarDados(T, jogos, esporte) {
     const livre = js.filter(j => j.fase === "livre").sort((a, b) => (a.num || 0) - (b.num || 0));
     if (livre.length) {
       const rotL = cod => { const o = C.origLivre(cod); return o ? (o.t === "v" ? "Vencedor do jogo " : "Perdedor do jogo ") + (numero[o.id] || "") : ""; };
-      const quando = j => [fmtData(j.data || et.data).slice(0, 5), j.hora || et.hora, et.localUnico === false && j.local ? j.local : ""].filter(Boolean).join(" ");
+      const quando = j => [fmtData(j.data || et.data).slice(0, 5), j.hora || et.hora, et.localUnico === false && j.local ? j.local : "", j.quadra || ""].filter(Boolean).join(" ");
       const item = j => { const r2 = res(j), fimJ = j.status === "encerrado";
         return { id: j.id, num: numero[j.id], fase: j.faseNome + (quando(j) ? " · " + quando(j) : ""), a: j.a ? nome(j.a) : rotL(j.orig && j.orig.a), b: j.b ? nome(j.b) : rotL(j.orig && j.orig.b), bye: false,
           pa: fimJ ? r2.pa : null, pb: fimJ ? r2.pb : null, sa: BIR && fimJ ? r2.sa : null, sb: BIR && fimJ ? r2.sb : null, venc: fimJ ? nome(r2.venc) : "", sets: BIR && fimJ ? (j.sets || []) : null }; };
@@ -793,10 +793,10 @@ function dadosSumula(T, j, esporte) {
   // mesa do basquete: faltas de equipe por quarto (prorrogação = 4º), tempos, técnico, lances livres
   const mesa = MS ? ["a", "b"].map(l => { const e = MS.eq[l]; return [eq(j[l]).nome, e.porQ["1Q"] || 0, e.porQ["2Q"] || 0, e.porQ["3Q"] || 0, e.porQ["4Q"] || 0, e.f, e.tempos,
     [e.tecC && e.tecC + " C", e.tecB && e.tecB + " B", e.tecD && "D"].filter(Boolean).join(" ") + (e.tecFora ? " (desq.)" : "") || "0", e.llc + "/" + e.llt]; }) : null;
-  const A = j.arbitros || {}, arbitros = [A.a1 && "1º árbitro: " + A.a1, A.a2 && "2º árbitro: " + A.a2].filter(Boolean).join("   ·   ");
+  const A = j.arbitros || {}, arbitros = [A.a1 && "1º árbitro: " + A.a1, A.a2 && "2º árbitro: " + A.a2, j.mesario && "mesário: " + j.mesario].filter(Boolean).join("   ·   ");
   // assinaturas: dupla de arbitragem, mesário, capitães e técnicos
-  const assinaturas = ["1º árbitro" + (A.a1 ? " – " + A.a1 : ""), "2º árbitro" + (A.a2 ? " – " + A.a2 : ""), "Mesário / anotador", ...lados.map(l => "Capitão – " + l.nome + (l.capitao ? " (" + l.capitao + ")" : "")), ...lados.filter(l => l.tecnico).map(l => "Técnico – " + l.nome + " (" + l.tecnico + ")")];
-  return { BIR, et, lados, parciais, placar, sancoes, incompleta, temCart, mesa, resultado, arbitros, assinaturas, destaque: destaque && destaque.p ? destaque : null, info: [T.nome, et.nome, j.faseNome].filter(Boolean).join(" · "), quando: [(et.localUnico === false && j.local) || et.local || j.local, fmtData(j.data || et.data), j.hora || et.hora].filter(Boolean).join(" · "),
+  const assinaturas = ["1º árbitro" + (A.a1 ? " – " + A.a1 : ""), "2º árbitro" + (A.a2 ? " – " + A.a2 : ""), "Mesário / anotador" + (j.mesario ? " – " + j.mesario : ""), ...lados.map(l => "Capitão – " + l.nome + (l.capitao ? " (" + l.capitao + ")" : "")), ...lados.filter(l => l.tecnico).map(l => "Técnico – " + l.nome + " (" + l.tecnico + ")")];
+  return { BIR, et, lados, parciais, placar, sancoes, incompleta, temCart, mesa, resultado, arbitros, assinaturas, destaque: destaque && destaque.p ? destaque : null, info: [T.nome, et.nome, j.faseNome].filter(Boolean).join(" · "), quando: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra, fmtData(j.data || et.data), j.hora || et.hora].filter(Boolean).join(" · "),
     escudos: ["a", "b"].map(l => eq(j[l]).escudo || null) };
 }
 const nomeSumula = (T, j, D, ext) => arquivo(T, "sumula-" + (D.lados[0].nome + "-x-" + D.lados[1].nome).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase() + "." + ext);
