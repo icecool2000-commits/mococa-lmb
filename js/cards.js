@@ -30,12 +30,21 @@ export const fotoDoc = pid => "foto_" + String(pid).replace(/[^\w-]/g, "_").slic
 export const pidNome = nome => "n-" + String(nome || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
 /* ---------- estatísticas da partida ---------- */
+// lado de cada atleta no jogo ("a"|"b"), informado pelo overlay/app (para a % dos pontos da equipe na gaveta da tarja)
+let ladoDe = null;
+export function definirLados(fn) { ladoDe = typeof fn === "function" ? fn : null; }
 export function statsJogo(J, pid) {
   const s = (J && J.stats && J.stats[pid]) || {};
   let est = null; try { est = J && J.mesa ? BQ.estado(J) : J && J.mjog ? BQ.estadoManual(J.mjog) : null; } catch (e) {}
   const ll = est && est.ll && est.ll[pid], f = est && est.faltas && est.faltas[pid];
   const car = ((J && J.sancoes) || []).filter(x => x && x.quem === pid && /amarelo|vermelho|desq/.test(x.tipo || "")).length;
-  return { PTS: s.p || 0, "3PT": s.c3 || 0, "2PT": s.c2 || 0, LL: ll ? ll.c + "/" + ll.t : s.c1 || 0, AST: s.as || 0, TOC: s.b || 0, BLQ: s.b || 0, CAR: car, FAL: f ? f.n || 0 : est ? 0 : "–" };
+  // extras da gaveta: aproveitamento de lances livres, % dos pontos da equipe e pontos no quarto atual
+  const llp = ll && ll.t ? Math.round(ll.c / ll.t * 100) : null;
+  let pct = null; const lado = (J && J.simAtl && J.simAtl[pid] && J.simAtl[pid].lado) || (ladoDe && ladoDe(pid)) || null;
+  if (lado && J && J.stats) { let tot = 0; Object.entries(J.stats).forEach(([id, x]) => { const l = (J.simAtl && J.simAtl[id] && J.simAtl[id].lado) || (ladoDe && ladoDe(id)); if (l === lado) tot += (x && x.p) || 0; }); pct = tot ? Math.round((s.p || 0) / tot * 100) : 0; }
+  const q = est && est.q, pq = q && s.pq ? s.pq[q] || 0 : null;
+  return { PTS: s.p || 0, "3PT": s.c3 || 0, "2PT": s.c2 || 0, LL: ll ? ll.c + "/" + ll.t : s.c1 || 0, AST: s.as || 0, TOC: s.b || 0, BLQ: s.b || 0, CAR: car, FAL: f ? f.n || 0 : est ? 0 : "–",
+    LLP: llp == null ? "–" : llp + "%", LLCT: ll ? ll.c + "/" + ll.t : "", PCT: pct == null ? "–" : pct + "%", PQ: pq == null ? "–" : pq, QN: q || "" };
 }
 export const temStats = (J, pid) => !!(J && ((J.stats && J.stats[pid]) || (J.mesa && J.mesa.ev && J.mesa.ev.some(e => e && (e.quem === pid || e.aid === pid)))));
 // números do jogador no torneio (jogos que a equipe já jogou e pontos somados)
@@ -143,7 +152,21 @@ export function desenhar(card, stats) {
   mid.append(el("i", "nc-brilho"), nome, sub);
   const sts = el("div", "lt-stats"); st.forEach(k => { const c = el("div", "lt-st"); c.append(valor(p, k, s0), el("small", null, ROT_ST[k] || k)); sts.append(c); });
   raiz.append(fq, num, mid, sts); if (card.rot) raiz.append(el("div", "lt-tag", card.rot));
+  // gaveta (basquete): faltas, aproveitamento de LL, % dos pontos da equipe e pontos no quarto
+  if (ESPORTE === "basquete" && card.gav !== false) { const g = gaveta(p, s0 || p.sj || {}); if (g) { raiz.append(g); raiz.classList.add("com-gav"); } }
   return raiz;
+}
+const nomeQc = q => !q ? "PTS NO QUARTO" : /^P/.test(q) ? "PTS NA PRORROG." : "PTS NO " + q.replace("Q", "º QUARTO");
+function gaveta(p, s) {
+  const g = el("div", "lt-gav"), x = el("div", "lt-gav-in"); g.append(x);
+  const caixa = (k, rot, extra) => { const c = el("div", "lt-g"); const v = el("b", "nc-v", String(s[k] ?? "–")); v.dataset.v = p.pid + "|" + k; c.append(v, el("small", null, rot)); if (extra) c.append(extra); return c; };
+  // faltas com as 5 bolinhas (vermelhas a partir da 4ª)
+  const nf = Number(s.FAL) || 0, bol = el("i", "lt-bol"); bol.dataset.fal = p.pid;
+  for (let i = 1; i <= 5; i++) bol.append(el("i", i <= nf ? (nf >= 4 ? "on alerta" : "on") : null));
+  const barra = (k, v) => { const b = el("i", "lt-barra"), f = el("i"); f.style.width = Math.max(0, Math.min(100, parseInt(v, 10) || 0)) + "%"; f.dataset.barra = p.pid + "|" + k; b.append(f); return b; };
+  const llct = el("em", "lt-gsub", s.LLCT ? s.LLCT + " convertidos" : "sem tentativas"); llct.dataset.v = p.pid + "|LLCT";
+  x.append(caixa("FAL", "FALTAS", bol), caixa("LLP", "LANCE LIVRE", llct), caixa("PCT", "DOS PONTOS DO TIME", barra("PCT", s.PCT)), caixa("PQ", nomeQc(s.QN)));
+  return g;
 }
 function matchup(raiz, card, ps, st, stats, moldura) {
   raiz.style.setProperty("--a", alfaDe(card));
@@ -199,7 +222,9 @@ function equipes(raiz, card, moldura) {
 // atualiza só os números (sem redesenhar nem animar)
 export function atualizarValores(raiz, card, stats) {
   (card.p || []).forEach((p, i) => { if (!p) return; const s = stats[i]; if (!s) return;
-    raiz.querySelectorAll("[data-v^=\"" + CSS.escape(p.pid) + "|\"]").forEach(e => { const k = e.dataset.v.split("|")[1]; if (s[k] != null && e.textContent !== String(s[k])) e.textContent = String(s[k]); }); });
+    raiz.querySelectorAll("[data-v^=\"" + CSS.escape(p.pid) + "|\"]").forEach(e => { const k = e.dataset.v.split("|")[1]; let t = s[k]; if (k === "LLCT") t = s.LLCT ? s.LLCT + " convertidos" : "sem tentativas"; if (t != null && e.textContent !== String(t)) e.textContent = String(t); });
+    raiz.querySelectorAll("[data-barra^=\"" + CSS.escape(p.pid) + "|\"]").forEach(e => { const k = e.dataset.barra.split("|")[1]; e.style.width = Math.max(0, Math.min(100, parseInt(s[k], 10) || 0)) + "%"; });
+    raiz.querySelectorAll("[data-fal=\"" + CSS.escape(p.pid) + "\"]").forEach(b => { const nf = Number(s.FAL) || 0; [...b.children].forEach((d, i) => { d.className = i < nf ? (nf >= 4 ? "on alerta" : "on") : ""; }); }); });
 }
 
 /* ---------- cards automáticos (decididos no overlay, pelo que acontece na súmula/mesa) ----------
@@ -313,6 +338,14 @@ export function entrar(raiz) {
     anim(q(".lt-sub"), [{ transform: "translateX(-30px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 520, delay: 520 });
     qa(".lt-st").forEach((e, i) => anim(e, [{ transform: "translateY(30px) scale(.8)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, delay: 560 + i * 90 }));
     anim(q(".lt-tag"), [{ transform: "translateY(30px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, delay: 760 });
+    // gaveta abrindo: desliza de dentro da tarja para baixo (com um tranco no fim), depois os números entram
+    const gv = q(".lt-gav-in");
+    if (gv) {
+      anim(gv, [{ transform: "translateY(-104%)" }, { transform: "translateY(6%)", offset: .78 }, { transform: "translateY(-2%)", offset: .9 }, { transform: "none" }], { duration: 760, delay: 1050, easing: "cubic-bezier(.3,.7,.2,1)" });
+      qa(".lt-g").forEach((e, i) => anim(e, [{ transform: "translateY(-14px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, delay: 1500 + i * 110 }));
+      qa(".lt-bol i").forEach((e, i) => anim(e, [{ transform: "scale(0)" }, { transform: "scale(1.3)", offset: .6 }, { transform: "none" }], { duration: 300, delay: 1650 + i * 60 }));
+      qa(".lt-barra i").forEach(e => anim(e, [{ transform: "scaleX(0)" }, { transform: "none" }], { duration: 700, delay: 1800 }));
+    }
   } else if (m === "lat") {
     anim(raiz, [{ transform: "translateX(-140%) skewX(-6deg)", opacity: 0 }, { transform: "translateX(6%) skewX(0)", opacity: 1, offset: .75 }, { transform: "none", opacity: 1 }], { duration: 760 });
     anim(q(".lat-foto .nc-fw"), [{ transform: "translateY(90px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 650, delay: 300 });
@@ -337,8 +370,9 @@ export function sair(raiz) {
   const kf = m === "lt" ? [{ clipPath: "inset(-400px -200px -200px -200px)", opacity: 1 }, { clipPath: "inset(-400px -200px -200px 100%)", opacity: .6 }]
     : m === "lat" ? [{ transform: "none", opacity: 1 }, { transform: "translateX(-120%)", opacity: 0 }]
     : [{ transform: "translate(-50%,-50%)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(.92)", opacity: 0 }];
-  const a = raiz.animate(kf, { duration: 480, easing: "cubic-bezier(.6,0,.8,.3)", fill: "forwards" });
-  return a.finished.then(() => raiz.remove(), () => raiz.remove());
+  const gv = m === "lt" && raiz.querySelector(".lt-gav-in");
+  const fecha = gv ? gv.animate([{ transform: "none" }, { transform: "translateY(-104%)" }], { duration: 380, easing: "cubic-bezier(.6,0,.8,.3)", fill: "forwards" }).finished.catch(() => {}) : Promise.resolve();
+  return fecha.then(() => { const a = raiz.animate(kf, { duration: 480, easing: "cubic-bezier(.6,0,.8,.3)", fill: "forwards" }); return a.finished; }).then(() => raiz.remove(), () => raiz.remove());
 }
 
 /* ---------- palco 1920x1080 que acompanha o tamanho da janela/caixa ---------- */
@@ -403,6 +437,20 @@ const CSS_CARDS = `
 .lt-st:first-child{border-left:0}
 .lt-st .nc-v{font-size:70px;line-height:1;text-shadow:0 3px 0 rgba(0,0,0,.3)}
 .lt-st small{font-size:21px;font-weight:600;letter-spacing:.22em;opacity:.9}
+.nc-lt.com-gav{bottom:150px}
+.lt-gav{position:absolute;left:364px;right:0;top:100%;height:86px;overflow:hidden;pointer-events:none}
+.lt-gav-in{height:78px;margin-top:0;display:flex;border-radius:0 0 16px 16px;background:linear-gradient(180deg,rgba(14,17,24,var(--a,1)),rgba(26,30,40,var(--a,1)));box-shadow:inset 0 6px 10px -4px rgba(0,0,0,.7),inset 0 -3px 0 var(--c1);border-top:2px solid rgba(255,255,255,.08)}
+.lt-g{flex:1 1 auto;min-width:0;position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:4px;align-content:center;align-items:center;padding:0 14px;border-left:1px solid rgba(255,255,255,.12)}
+.lt-g:first-child{border-left:0}
+.lt-g .nc-v{grid-row:1/3;font-size:42px;line-height:1;color:#fff}
+.lt-g small{font-size:13px;font-weight:700;letter-spacing:.08em;color:#c9ced8;line-height:1.15}
+.lt-gsub{font-style:normal;font-size:14px;color:#9aa3b2;white-space:nowrap}
+.lt-bol{display:flex;gap:6px}
+.lt-bol i{width:13px;height:13px;border-radius:50%;background:rgba(255,255,255,.18);box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+.lt-bol i.on{background:var(--c2l);box-shadow:0 0 8px var(--c2)}
+.lt-bol i.alerta{background:#ff3b3b;box-shadow:0 0 10px #ff3b3b}
+.lt-barra{display:block;height:8px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;width:100%}
+.lt-barra i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--c2),var(--c2l));transform-origin:left;transition:width .6s}
 .lt-tag{position:absolute;left:236px;top:-44px;height:44px;display:flex;align-items:center;padding:0 26px 0 20px;font-size:24px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#111;background:linear-gradient(180deg,var(--c2l),var(--c2));clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,0 100%)}
 /* card lateral */
 .nc-lat{left:96px;top:190px;width:470px;height:780px;filter:drop-shadow(0 0 22px var(--c1g)) drop-shadow(0 26px 30px rgba(0,0,0,.55))}

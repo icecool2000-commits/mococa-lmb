@@ -900,6 +900,7 @@ function montarTx(ctx) {
     return out;
   }
   function estadoCard(jl, completo) {
+    if (K.definirLados) K.definirLados(id => (jl.find(y => y.pid === id) || {}).lado);
     const J = jogoCards(), T = !MANUAL && !(E && E.simBq) && ctx.torneio ? ctx.torneio() : null;
     const pids = [cd.p1, cd.modelo === "mu" ? cd.p2 : null].filter(Boolean);
     const p = pids.map(pid => { const x = jl.find(y => y.pid === pid); if (!x) return null; const f = fotos[pid] || {};

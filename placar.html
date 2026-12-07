@@ -88,7 +88,7 @@ let BQ; try { BQ = await import("./basquete.js"); } catch (e) { BQ = await impor
 // cards de jogadores: &so=card (só os cards, fonte separada em tela cheia) ou &card=1 (junto com o placar)
 const qs = new URLSearchParams(location.search), COM_CARD = qs.get("so") === "card" || qs.get("card") === "1";
 // ?v= no import: o navegador do PRISM guarda arquivos em cache por muito tempo; mudou cards.js, suba VER_CARDS
-const VER_CARDS = "20261206c";
+const VER_CARDS = "20261207a";
 let K = null; if (COM_CARD) { try { K = await import("./cards.js?v=" + VER_CARDS); } catch (e) { try { K = await import("./js/cards.js?v=" + VER_CARDS); } catch (e2) { console.error(e2); } } }
 const q = new URLSearchParams(location.search), APP = q.get("app") || "biribol";
 // &tx=2: segunda transmissão ao mesmo tempo (ex.: Piscina 2) = documento ao_vivo/{app}-tx2
@@ -144,6 +144,7 @@ function coresLado(l) {
   if (esc) { if (coresC[esc] === undefined) { coresC[esc] = null; K.coresDaImagem(esc).then(c => { coresC[esc] = c; fotosRev++; }, () => {}); } if (coresC[esc]) return coresC[esc]; }
   return PAD[l];
 }
+if (K && K.definirLados) K.definirLados(id => (infoAtl(id) || {}).lado);
 function infoAtl(pid) {
   if (!J) return null;
   if (J.simAtl && J.simAtl[pid]) { const a = J.simAtl[pid], l = a.lado || "a", eq = eqDoLado(l); return { pid, lado: l, eid: eq ? eq.id : null, nome: a.nome, num: a.num, eq: l === "a" ? E.nomeA : E.nomeB, escudo: (l === "a" ? E.escudoA : E.escudoB) || null }; }
