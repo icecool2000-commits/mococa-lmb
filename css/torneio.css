@@ -510,3 +510,5 @@ td.t-am{color:#b38900;font-weight:700}td.t-vm{color:#e0282e;font-weight:700}
 .av-aviso{color:#c9860b}
 .t-quadra{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);margin-left:4px}
 .t-uso{border:1px solid #c9860b;background:color-mix(in srgb,#c9860b 12%,transparent);border-radius:10px;padding:8px 10px;font-size:13px}
+.t-chipsmin{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.t-chipsmin button{min-width:0;padding:6px 10px;font-size:13px}

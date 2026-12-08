@@ -187,7 +187,8 @@ export function montarTorneio(ctx) {
       const etapas = Array.from({ length: nEt }, (_, i) => ({ id: C.uid("s"), nome: nEt > 1 ? (i + 1) + "ª etapa" : "Etapa única", local: f.querySelector("#tn-l" + i)?.value.trim() || "", data: f.querySelector("#tn-d" + i)?.value || "", hora: f.querySelector("#tn-h" + i)?.value || "" }));
       const id = C.uid("t");
       try {
-        await setDoc(doc(db, col, id), { nome, equipes, etapas, criado: Date.now() });
+        const mq = BIR ? null : Number((f.querySelector("#tn-mq") || {}).value) || 10;
+        await setDoc(doc(db, col, id), { nome, equipes, etapas, criado: Date.now(), ...(BIR ? {} : { minQuarto: Math.max(1, Math.min(30, mq)), minProrrog: 5 }) });
         formNovo = false; tid = id; aba = "equipes"; ls.set("aba", aba); toast("Torneio criado. Agora cadastre os atletas.");
       } catch (err) { console.error(err); toast("Não deu para criar. Entre como organizador ou editor."); }
     } });
@@ -207,6 +208,8 @@ export function montarTorneio(ctx) {
       h("div", { class: "t-linha" },
         h("label", { class: "t-lbl" }, "Nº de equipes", h("input", { id: "tn-eq", type: "number", min: 2, max: 32, value: 8, oninput: desenharEq })),
         h("label", { class: "t-lbl" }, "Nº de etapas", h("input", { id: "tn-et", type: "number", min: 1, max: 12, value: 1, oninput: desenharEt }))),
+      !BIR && h("label", { class: "t-lbl" }, "Minutos de cada quarto", h("input", { id: "tn-mq", type: "number", min: 1, max: 30, step: 0.5, inputmode: "decimal", value: 10, oninput: e => marcarChipsMin(e.target) })),
+      !BIR && chipsMin("tn-mq", 10),
       dica, h("p", { class: "t-sub", text: "Nomes das equipes" }), casa() ? h("p", { class: "cap", text: "A equipe \"" + casa().nome + "\" já entra com os atletas do elenco (nome e número)." }) : null, campoEq,
       h("p", { class: "t-sub", text: "Etapas: local, data e horário" }), campoEt,
       h("div", { class: "t-linha" }, h("button", { type: "submit" }, "Criar torneio"), h("button", { type: "button", class: "ghost", onclick: () => { formNovo = false; render(); } }, "Cancelar")));
@@ -249,6 +252,14 @@ export function montarTorneio(ctx) {
       h("button", { type: "button", class: "ghost t-mini", onclick: () => inp.click() }, T.logo ? "Trocar logo" : "+ Logo do torneio"),
       T.logo && h("button", { type: "button", class: "ghost t-mini", onclick: () => salvarTorneio({ logo: null }) }, "Tirar"), inp);
   }
+  // atalhos de minutos por quarto (4 a 10) que preenchem o campo; o campo continua livre para outro valor
+  function chipsMin(id, atual) {
+    return h("div", { class: "chips t-chipsmin", "data-para": id, role: "group", "aria-label": "Minutos de cada quarto" },
+      h("span", { class: "cap", text: "Quartos de:" }),
+      [4, 5, 6, 7, 8, 9, 10].map(m => h("button", { type: "button", "data-m": m, "aria-pressed": String(Number(atual) === m),
+        onclick: e => { const inp = document.getElementById(id); if (inp) { inp.value = m; marcarChipsMin(inp); } } }, m + " min")));
+  }
+  function marcarChipsMin(inp) { const g = document.querySelector('.t-chipsmin[data-para="' + inp.id + '"]'); if (g) g.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.m) === Number(inp.value)))); }
   const marcaT = () => T && T.logo ? { ...(ctx.marca || {}), logo: T.logo, fundoLogo: null } : ctx.marca;
 
   /* ---------- aba Torneio (geral) ---------- */
@@ -267,8 +278,9 @@ export function montarTorneio(ctx) {
         h("label", { class: "t-lbl" }, "Nome do torneio", h("input", { id: "ge-nome", value: T.nome, maxlength: 60 })),
         blocoLogoTorneio(),
         !BIR && h("div", { class: "t-linha t-tempos" },
-          h("label", { class: "t-lbl" }, "Minutos de cada quarto", h("input", { id: "ge-mq", type: "number", min: 1, max: 30, step: 0.5, inputmode: "decimal", value: minQ() })),
+          h("label", { class: "t-lbl" }, "Minutos de cada quarto", h("input", { id: "ge-mq", type: "number", min: 1, max: 30, step: 0.5, inputmode: "decimal", value: minQ(), oninput: e => marcarChipsMin(e.target) })),
           h("label", { class: "t-lbl" }, "Minutos da prorrogação", h("input", { id: "ge-mp", type: "number", min: 1, max: 15, step: 0.5, inputmode: "decimal", value: minP() }))),
+        !BIR && chipsMin("ge-mq", minQ()),
         !BIR && h("p", { class: "cap", text: "Regra FIBA: quartos de 10 e prorrogação de 5 minutos. Vale para o relógio da súmula, da mesa e da live de todos os jogos deste torneio." }),
         T.etapas.map((et, i) => h("div", { class: "t-etapa-form" },
           h("input", { id: "ge-n" + i, value: et.nome, "aria-label": "Nome da etapa" }),
