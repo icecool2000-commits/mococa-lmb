@@ -512,3 +512,38 @@ td.t-am{color:#b38900;font-weight:700}td.t-vm{color:#e0282e;font-weight:700}
 .t-uso{border:1px solid #c9860b;background:color-mix(in srgb,#c9860b 12%,transparent);border-radius:10px;padding:8px 10px;font-size:13px}
 .t-chipsmin{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .t-chipsmin button{min-width:0;padding:6px 10px;font-size:13px}
+/* treino: montar os times com os confirmados e pontos por atleta (aovivo.js, cartaoTimes / blocoPontosJog) */
+.avt summary,.avp summary,.avrz summary{cursor:pointer;font-weight:700}
+.avt[open]>summary,.avp[open]>summary,.avrz[open]>summary{margin-bottom:8px}
+.avt .el-av,.avp .el-av{width:34px;height:34px;margin:0;font-size:12px}
+.avt-faixas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}
+.avt-faixa{border-radius:10px;padding:8px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 10%,transparent);min-width:0}
+.avt-faixa.avt-a,.avt-ch.avt-a{--c:#1f5fd1}.avt-faixa.avt-b,.avt-ch.avt-b{--c:#d8262d}
+.avt-faixa>b{display:block;font-size:.9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avt-mini{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.avt-m{display:inline-flex;flex-direction:column;align-items:center;gap:1px}
+.avt-m .el-av{width:30px;height:30px;font-size:11px}
+.avt-m small{font-size:10px;font-weight:800;opacity:.8}
+.avt-lista{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.avt-lin{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:10px;border-left:4px solid transparent}
+.avt-lin.em-a{border-left-color:#1f5fd1;background:rgb(31 95 209 / .07)}.avt-lin.em-b{border-left-color:#d8262d;background:rgb(216 38 45 / .07)}
+.avt-nome{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
+.avt-nome>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.avt-nome small{font-size:11px;opacity:.7;font-weight:700}
+.avt-nome .avt-fora{font-weight:400;opacity:.6}
+.avt-chs{display:flex;gap:4px;flex:none}
+.avt-ch{min-width:40px;min-height:36px;padding:4px 8px;border-radius:9px;font-weight:800;background:transparent;color:inherit;border:1.5px solid rgb(128 128 128 / .45)}
+.avt-ch.avt-x{--c:#777}
+.avt-ch[aria-pressed="true"]{background:var(--c);border-color:var(--c);color:#fff}
+.avt-add{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.avt-add input{flex:1 1 160px;min-width:0}
+.avp-eq{border-top:3px solid var(--c);padding-top:6px;margin-top:8px;display:flex;flex-direction:column;gap:5px}
+.avp-tit{font-size:.9em}
+.avp-lin{display:flex;align-items:center;gap:7px}
+.avp-lin.banco{opacity:.55}
+.avp-ini{font-size:11px;font-weight:800;min-width:20px;text-align:center;opacity:.8}
+.avp-nome{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avp-pts{font-size:.85em;white-space:nowrap}
+.avp-bts{display:flex;gap:4px;flex:none}
+.avp-bts button{min-width:36px;padding:6px 8px}
+@media (max-width:420px){.avp-nome{display:none}.avt-ch{min-width:36px;padding:4px 6px}}

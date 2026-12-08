@@ -58,7 +58,26 @@ function hLocal(tag, props, ...kids) {
 // placar marcado à mão (modo treino/rachão, sem súmula): vira um "jogo" para as mesmas contas
 // basquete: periodos (quartos), q = quarto atual, rel = relógio {rest, rod, em}, fim = encerrado
 const Q4 = () => ["1Q", "2Q", "3Q", "4Q"].map(n => ({ n, a: 0, b: 0 }));
-export function jogoManual(m) { return m ? { id: "manual", a: "A", b: "B", sets: (m.sets || []).map(x => ({ a: x.a || 0, b: x.b || 0 })), periodos: m.periodos || Q4(), qAtual: m.q || null, mrel: m.rel || null, mjog: m.jog ? { jog: m.jog, feq: m.feq || {}, q: m.q } : null, status: m.fim ? "encerrado" : "andamento" } : null; }
+export function jogoManual(m) {
+  if (!m) return null;
+  // jogadores dos times montados no treino (ids = K.pidNome: mesma foto dos cards) e o lado de cada um
+  const simAtl = {}; ["a", "b"].forEach(l => ((m.jog && m.jog[l]) || []).forEach(p => { simAtl[p.id] = { nome: p.nome, num: p.num ?? p.ini ?? null, lado: l }; }));
+  return { id: "manual", a: "A", b: "B", sets: (m.sets || []).map(x => ({ a: x.a || 0, b: x.b || 0 })), periodos: m.sets ? undefined : m.periodos || Q4(), qAtual: m.q || null, mrel: m.rel || null,
+    mjog: m.jog ? { jog: m.jog, feq: m.feq || {}, q: m.q } : null, stats: m.stats || {}, simAtl, rodizio: m.rz || null, status: m.fim ? "encerrado" : "andamento" };
+}
+// iniciais de 2 letras, sem repetir (treino não tem número de touca/camisa): "João Costal" = JC
+const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export function iniciaisUnicas(nomes, usadas) {
+  const out = {}, us = new Set(usadas || []);
+  nomes.forEach(n => {
+    const p = semAcento(n).replace(/\(.*?\)/g, " ").replace(/[^A-Za-z\s]/g, " ").trim().split(/\s+/).filter(w => w && !/^(da|de|do|das|dos|e)$/i.test(w));
+    const f = (p[0] || "X").toUpperCase(), u = p.length > 1 ? p[p.length - 1].toUpperCase() : "";
+    let c = [f[0] + (u[0] || ""), f[0] + (f[1] || ""), f[0] + (u[1] || ""), f[0] + (f[2] || "")].find(x => x.length === 2 && !us.has(x));
+    if (!c) { let k = 2; while (us.has(f[0] + k)) k++; c = f[0] + k; }
+    us.add(c); out[n] = c;
+  });
+  return out;
+}
 
 /* ---------- simulação do BASQUETE: jogo completo pelo relógio (app e placar.html calculam igual) ----------
    E.simBq = { inicio, seed, parado (segundos reais já jogados, quando pausado) }.
@@ -264,6 +283,8 @@ function montarTx(ctx) {
   let E = null, carregou = false, hist = [], jogo = null, unsubJogo = null, jogoChave = "";
   let rasc = null, verCanal = false, histAberto = null, editHist = null, editCanal = false, ytPlayer = null;
   let srcAtual = "", painelSujo = true, chaveEditor = "";
+  let abrePts = true, abreRz = false, abreTimes = null; // blocos do treino abertos/fechados
+  const novoJid = () => Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
 
   // elementos persistentes: o player não pode ser recriado a cada ponto (o vídeo recarregaria)
   const sec = h("section", { class: "t-col av" });
@@ -341,7 +362,7 @@ function montarTx(ctx) {
     if (E && E.aoVivo && !srcAtual) boxDin.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "O canal do YouTube ainda não foi cadastrado no app." }), linkLive() && h("a", { class: "av-btn", href: linkLive(), target: "_blank", rel: "noopener" }, "Assistir no YouTube")));
     if (E && E.aoVivo && E.simBq) { jogo = simBqNoTempo(E, Date.now()); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(controlesSimBq()); }
     else if (!MANUAL && E && E.aoVivo && E.sim) { jogo = simAtual(); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(controlesSim()); }
-    else if (MANUAL && E && E.aoVivo && E.manual) { jogo = jogoManual(E.manual); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(controlesPlacar()); }
+    else if (MANUAL && E && E.aoVivo && E.manual) { jogo = jogoManual(E.manual); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(cartaoTimes(), controlesPlacar()); }
     else if (E && E.jogoId) boxDin.append(cartaoPlacar());
     if (E && E.aoVivo && E.igAtivo && igUser()) boxDin.append(h("a", { class: "av-btn av-ig", href: "https://www.instagram.com/" + igUser() + "/live/", target: "_blank", rel: "noopener" }, "● Ao vivo também no Instagram @" + igUser()));
     boxDin.append(cartaoHistorico());
@@ -399,7 +420,7 @@ function montarTx(ctx) {
     return h("div", { class: "rz bq rz-vivo" },
       !est.manual && h("div", { class: "bq-rel" }, h("div", { class: "bq-relj" }, h("small", { text: BQ.nomeQ(est.q) }), h("b", { class: "av-rel", "data-r": "j", text: ra ? BQ.fmtRel(ra.rest) : "–" })),
         h("div", { class: "bq-rel24" }, h("small", { text: "Posse" }), h("b", { class: "av-rel", "data-r": "p", text: ra ? ra.p : "–" }))),
-      h("div", { class: "rz-box bq-box" }, BQ.quadra({ est, num, nomes, capitaes: jogo.capitaes || { a: eq(jogo.a).capitao, b: eq(jogo.b).capitao } })),
+      h("div", { class: "rz-box bq-box" }, BQ.quadra({ est, num, foto: fotoMan, nomes, capitaes: jogo.capitaes || { a: eq(jogo.a).capitao, b: eq(jogo.b).capitao } })),
       h("div", { class: "bq-eq" }, linha("a"), linha("b"), est.seta && h("p", { class: "cap", text: "Posse alternada: " + nomes[est.seta] })));
   }
   // relógios da mesa andando na tela de quem assiste
@@ -407,10 +428,10 @@ function montarTx(ctx) {
     els.forEach(e => { e.textContent = e.dataset.r === "j" ? BQ.fmtRel(ra.rest) : ra.p; }); }, 1000);
   // piscina com o rodízio (quando o mesário cadastrou a formação na súmula)
   function rodizioVivo(nA, nB) {
-    const rz = jogo && jogo.rodizio; if (!rz || esporte !== "biribol") return null;
+    const rz = jogo && jogo.rodizio; if (!rz || esporte !== "biribol" || (MANUAL && podeEditar())) return null; // no treino o mesário já vê a piscina no bloco do rodízio
     const iSet = Math.max(0, (jogo.sets || []).length - 1), i = R.setComFormacao(rz, iSet); if (i < 0) return null;
     const est = R.estado(rz, i), nomes = { a: nA, b: nB };
-    return h("div", { class: "rz rz-vivo" }, h("div", { class: "rz-box" }, R.piscina({ rz, est, nomes, chave: "vivo:" + jogo.id + ":" + i })), R.legenda(h, rz, est, nomes));
+    return h("div", { class: "rz rz-vivo" }, h("div", { class: "rz-box" }, R.piscina({ rz, est, nomes, chave: "vivo:" + jogo.id + ":" + i, foto: fotoMan })), R.legenda(h, rz, est, nomes));
   }
 
   function cartaoHistorico() {
@@ -529,11 +550,13 @@ function montarTx(ctx) {
       const nA = (rasc.nomeA || "").trim() || "Time A", nB = (rasc.nomeB || "").trim() || "Time B", rot = rasc.rotulo || ctx.rotuloManual || "Rachão";
       const ant = vivoAntes && E.manual ? E.manual : null;
       Object.assign(d, { nomeA: nA, nomeB: nB, rotulo: rot, torneioId: null, jogoId: null, escudoA: null, escudoB: null,
-        manual: esporte === "biribol" ? { nomeA: nA, nomeB: nB, sets: ant && ant.sets ? ant.sets : [{ a: 0, b: 0 }] }
-          : { nomeA: nA, nomeB: nB, periodos: ant && ant.periodos ? ant.periodos : Q4(), q: ant && ant.q || "1Q", minQ: ant && ant.minQ || 10, minP: ant && ant.minP || 5, rel: ant && ant.rel || { rest: Math.round((ant && ant.minQ || 10) * 60), rod: false, em: Date.now() }, fim: false } });
+        manual: esporte === "biribol" ? { ...(ant || {}), nomeA: nA, nomeB: nB, sets: ant && ant.sets ? ant.sets : [{ a: 0, b: 0 }], jid: ant && ant.jid || novoJid() }
+          : { ...(ant || {}), nomeA: nA, nomeB: nB, jid: ant && ant.jid || novoJid(), periodos: ant && ant.periodos ? ant.periodos : Q4(), q: ant && ant.q || "1Q", minQ: ant && ant.minQ || 10, minP: ant && ant.minP || 5, rel: ant && ant.rel || { rest: Math.round((ant && ant.minQ || 10) * 60), rod: false, em: Date.now() }, fim: false } });
       if (!rasc.titulo.trim()) d.titulo = rot + (rot === "Amistoso" ? " · " + nA + " x " + nB : " " + dataHora(Date.now()).slice(0, 5));
     }
-    try { await setDoc(refEstado, d, { merge: true }); toast(vivoAntes ? "Transmissão atualizada." : "Transmissão no ar no app."); rasc = null; painelSujo = true; }
+    // o placar à mão vai inteiro (updateDoc troca o campo): com merge, um jogo novo herdaria times e pontos da transmissão anterior
+    const man = d.manual; delete d.manual; if (MANUAL && !vivoAntes) d.fotosMan = null;
+    try { await setDoc(refEstado, d, { merge: true }); if (man) await updateDoc(refEstado, { manual: man }); toast(vivoAntes ? "Transmissão atualizada." : "Transmissão no ar no app."); rasc = null; painelSujo = true; }
     catch (e) { console.error(e); toast("Não deu para salvar. Verifique se você está logado como editor."); }
   }
   async function encerrar() {
@@ -693,15 +716,98 @@ function montarTx(ctx) {
       h("p", { class: "cap", text: auto ? "Automático ligado: os pontos continuam saindo na live mesmo com o app fechado ou em segundo plano." : "Ponto de quem saca: não roda. Ponto de quem recebe: roda e passa a sacar. Deixe o Prism aberto com o link do placar para ver tudo mudando na live." }));
   }
 
+  // montar os times na hora do treino/rachão com os confirmados da lista (fotos do elenco nos cards e na quadra/piscina)
+  function cartaoTimes() {
+    const m = E.manual, jog = { a: [...((m.jog && m.jog.a) || [])], b: [...((m.jog && m.jog.b) || [])] };
+    const nomes = { a: m.nomeA || E.nomeA || "Time A", b: m.nomeB || E.nomeB || "Time B" }, BIR = esporte === "biribol";
+    const igual = (x, y) => String(x || "").toLowerCase() === String(y || "").toLowerCase();
+    const ladoDe = n => jog.a.some(p => igual(p.nome, n)) ? "a" : jog.b.some(p => igual(p.nome, n)) ? "b" : "";
+    const pres = ((ctx.presentes && ctx.presentes()) || []).filter(Boolean);
+    const todos = [...pres]; jog.a.concat(jog.b).forEach(p => { if (!todos.some(n => igual(n, p.nome))) todos.push(p.nome); });
+    todos.sort((x, y) => String(x).localeCompare(String(y), "pt"));
+    const gravar = novo => {
+      // iniciais: quem já tinha continua com as suas; os novos ganham iniciais sem repetir
+      const velhos = {}; jog.a.concat(jog.b).forEach(p => { velhos[p.nome.toLowerCase()] = p; });
+      const usadas = [], ini = {};
+      ["a", "b"].forEach(l => novo[l].forEach(n => { const v = velhos[n.toLowerCase()]; if (v && v.ini) { ini[n] = v.ini; usadas.push(v.ini); } }));
+      Object.assign(ini, iniciaisUnicas(novo.a.concat(novo.b).filter(n => !ini[n]), usadas));
+      const out = { a: [], b: [] };
+      ["a", "b"].forEach(l => novo[l].forEach(n => { const v = velhos[n.toLowerCase()];
+        out[l].push(v ? { ...v, ini: v.num != null ? v.ini || null : ini[n] } : { id: K.pidNome(n), nome: n, num: null, ini: ini[n], f: 0, on: false }); }));
+      // basquete: completa os 5 em quadra de cada time
+      if (!BIR) ["a", "b"].forEach(l => { let on = out[l].filter(p => p.on).length; out[l].forEach(p => { if (!p.on && on < 5 && !((p.f || 0) >= 5)) { p.on = true; on++; } }); });
+      ["a", "b"].forEach(l => out[l].forEach(p => { Object.keys(p).forEach(k => { if (p[k] === undefined) delete p[k]; }); }));
+      const fotos = {}; out.a.concat(out.b).forEach(p => { const f = ctx.mini ? ctx.mini(p.nome) : null; if (f) fotos[p.id] = f; });
+      salvarManual({ ...m, jog: out }, { fotosMan: fotos });
+    };
+    const atual = () => ({ a: jog.a.map(p => p.nome), b: jog.b.map(p => p.nome) });
+    const mover = (n, l) => { const t = atual(); t.a = t.a.filter(x => !igual(x, n)); t.b = t.b.filter(x => !igual(x, n)); if (l) t[l].push(n); gravar(t); };
+    const sortear = () => {
+      const lista = [...todos]; for (let i = lista.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [lista[i], lista[k]] = [lista[k], lista[i]]; }
+      gravar({ a: lista.filter((x, i) => i % 2 === 0), b: lista.filter((x, i) => i % 2 === 1) }); toast("Times sorteados.");
+    };
+    const pontosNoJogo = Object.values(m.stats || {}).some(x => x && x.p);
+    const chip = (n, l, txt) => h("button", { type: "button", class: "avt-ch avt-" + (l || "x"), "aria-pressed": String(ladoDe(n) === l), "aria-label": n + ": " + (l ? nomes[l] : "sem time"), onclick: () => { if (ladoDe(n) !== l) mover(n, l); } }, txt);
+    const iniDe = n => { const p = jog.a.concat(jog.b).find(x => igual(x.nome, n)); return p ? p.num ?? p.ini ?? "" : ""; };
+    const faixa = l => h("div", { class: "avt-faixa avt-" + l },
+      h("b", { text: nomes[l] + " · " + jog[l].length }),
+      h("div", { class: "avt-mini" }, jog[l].length ? jog[l].map(p => h("span", { class: "avt-m", title: p.nome }, avatar(p.nome), h("small", { text: p.num ?? p.ini ?? "" }))) : h("small", { class: "cap", text: "ninguém ainda" })));
+    const aberto = abreTimes != null ? abreTimes : !(jog.a.length && jog.b.length);
+    return h("details", { class: "t-card avt", open: aberto, ontoggle: e => { abreTimes = e.currentTarget.open; } },
+      h("summary", { text: "👥 Montar os times" + (jog.a.length || jog.b.length ? " · " + jog.a.length + " x " + jog.b.length : "") }),
+      h("p", { class: "cap", text: "Toque em " + nomes.a + " ou " + nomes.b + " ao lado de cada confirmado da lista. Sem número de " + (BIR ? "touca" : "camisa") + ": na " + (BIR ? "piscina" : "quadra") + " e na live cada um aparece pelas iniciais e pela foto do elenco; os cards usam a mesma foto." }),
+      h("div", { class: "avt-faixas" }, faixa("a"), faixa("b")),
+      h("div", { class: "t-linha" },
+        h("button", { type: "button", class: "ghost", disabled: todos.length < 2, onclick: ev => { if (pontosNoJogo) { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Já tem pontos: toque de novo"; setTimeout(() => { delete b.dataset.armado; b.textContent = "🎲 Sortear os times"; }, 4000); return; } } sortear(); } }, "🎲 Sortear os times"),
+        (jog.a.length || jog.b.length) ? h("button", { type: "button", class: "ghost", onclick: ev => { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Toque de novo para limpar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Limpar os times"; }, 4000); return; } gravar({ a: [], b: [] }); } }, "Limpar os times") : null),
+      todos.length ? h("div", { class: "avt-lista" }, todos.map(n => h("div", { class: "avt-lin" + (ladoDe(n) ? " " + "em-" + ladoDe(n) : "") },
+        avatar(n), h("span", { class: "avt-nome" }, h("span", { text: n }), iniDe(n) !== "" && h("small", { text: String(iniDe(n)) }), !pres.some(x => igual(x, n)) && h("small", { class: "avt-fora", text: "fora da lista" })),
+        h("div", { class: "avt-chs" }, chip(n, "a", "A"), chip(n, "b", "B"), chip(n, "", "—")))))
+        : h("p", { class: "cap", text: "Ninguém confirmado na lista de hoje ainda. Dá para pôr nomes abaixo." }),
+      h("form", { class: "avt-add", onsubmit: ev => { ev.preventDefault(); const f = ev.currentTarget, n = (f.nome.value || "").trim().replace(/\s+/g, " "); if (!n) return; if (ladoDe(n)) { toast(n + " já está num time."); return; } mover(n, ev.submitter && ev.submitter.value === "b" ? "b" : "a"); f.reset(); } },
+        h("input", { name: "nome", placeholder: "Outro nome (fora da lista)", maxlength: 40, "aria-label": "Nome de quem não está na lista" }),
+        h("button", { type: "submit", class: "ghost t-mini", value: "a" }, "+ " + nomes.a), h("button", { type: "submit", class: "ghost t-mini", value: "b" }, "+ " + nomes.b)));
+  }
+
+  // placar à mão (treino/rachão): grava o objeto "manual" inteiro (updateDoc troca o campo todo; setDoc com merge
+  // juntaria mapas antigos, como as estatísticas do jogo anterior)
+  async function salvarManual(novo, extra) {
+    E.manual = novo; atualizar();
+    try { await updateDoc(refEstado, { manual: novo, ...(extra || {}), atualizado: Date.now() }); } catch (e) { console.error(e); toast("Não deu para salvar o placar."); }
+  }
+  // pontos por atleta no treino (cards da live): stats[pid] = { p, pq:{"S1"|"1Q": n}, c1/c2/c3 no basquete }; hist = pilha para desfazer
+  function somarAtleta(m, pid, l, n, q, desfazer) {
+    const stats = JSON.parse(JSON.stringify(m.stats || {})), st = stats[pid] || (stats[pid] = { p: 0 }), hist = [...(m.hist || [])];
+    const k = desfazer ? -1 : 1;
+    st.p = Math.max(0, (st.p || 0) + k * n); st.pq = { ...(st.pq || {}) }; st.pq[q] = Math.max(0, (st.pq[q] || 0) + k * n);
+    if (esporte !== "biribol") st["c" + n] = Math.max(0, (st["c" + n] || 0) + k);
+    if (!desfazer) { hist.push({ pid, l, n, q }); while (hist.length > 60) hist.shift(); }
+    return { stats, hist };
+  }
+  const ultimoDe = (m, pid) => { const hs = m.hist || []; for (let i = hs.length - 1; i >= 0; i--) if (hs[i].pid === pid) return i; return -1; };
+  const avatar = n => ctx.avatar ? ctx.avatar(n) : h("span", { class: "el-av el-ini", "aria-hidden": "true", text: (iniciaisUnicas([n])[n] || "?") });
+  const fotoMan = id => (E && E.fotosMan && E.fotosMan[id]) || null;
+  // lista de atletas com os botões de ponto (treino com times montados)
+  function blocoPontosJog(m, nomes, botoes, ptsDe) {
+    const jog = m.jog || {}, temJog = (jog.a || []).length + (jog.b || []).length;
+    if (!temJog) return null;
+    const lin = (l, p) => h("div", { class: "avp-lin" + (esporte !== "biribol" && !p.on ? " banco" : "") },
+      avatar(p.nome), h("span", { class: "avp-ini", text: p.num ?? p.ini ?? "" }), h("span", { class: "avp-nome", text: p.nome }), h("b", { class: "avp-pts", text: ptsDe(p.id) + " pts" }),
+      h("div", { class: "avp-bts" }, botoes(l, p)));
+    return h("details", { class: "t-card avp", open: abrePts, ontoggle: e => { abrePts = e.currentTarget.open; } },
+      h("summary", { text: "Pontos por atleta (aparecem nos cards da live)" }),
+      h("p", { class: "cap", text: "O ponto do atleta já soma no placar do time. \"−\" desfaz o último ponto dele." }),
+      ["a", "b"].map(l => h("div", { class: "avp-eq", style: "--c:" + (l === "a" ? "#1f5fd1" : "#d8262d") }, h("b", { class: "avp-tit", text: nomes[l] }),
+        ...[...(jog[l] || [])].sort((x, y) => (esporte !== "biribol" ? (y.on ? 1 : 0) - (x.on ? 1 : 0) : 0) || String(x.nome).localeCompare(String(y.nome), "pt")).map(p => lin(l, p)))));
+  }
+
   // botões do placar manual (biribol: sets de 21/21/15 com 2 de vantagem, como na súmula)
   function controlesPlacar() {
     if (esporte !== "biribol") return controlesBasquete();
-    const sets = () => (E.manual.sets || []).map(x => ({ a: x.a || 0, b: x.b || 0 }));
-    const salvar = async novo => {
-      E.manual = { ...E.manual, sets: novo }; atualizar();
-      try { await setDoc(refEstado, { manual: { ...E.manual, sets: novo }, atualizado: Date.now() }, { merge: true }); } catch (e) { console.error(e); toast("Não deu para salvar o placar."); }
-    };
-    const mais = (lado, n) => {
+    const m = E.manual;
+    const sets = () => (m.sets || []).map(x => ({ a: x.a || 0, b: x.b || 0 }));
+    // ponto do time (d = +1/−1); pid = atleta que marcou (treino com times montados)
+    const mais = (lado, n, pid, desfazer) => {
       let ss = sets(); if (!ss.length) ss = [{ a: 0, b: 0 }];
       const r = C.resultado(esporte, { a: "A", b: "B", sets: ss });
       let i = ss.findIndex((x, k) => !C.setFechado(x.a, x.b, k));
@@ -712,17 +818,42 @@ function montarTx(ctx) {
         if (i < 0 || (!ss[i].a && !ss[i].b && i > 0)) { if (i > 0 && !ss[i].a && !ss[i].b) ss.splice(i, 1); i = ss.length - 1; }
         if (!ss[i][lado]) return;
       }
-      ss[i] = { ...ss[i], [lado]: ss[i][lado] + n }; salvar(ss);
+      ss[i] = { ...ss[i], [lado]: ss[i][lado] + n };
+      const novo = { ...m, sets: ss };
+      // rodízio do treino (mesma regra da súmula: ponto de quem recebe roda e passa o saque)
+      if (m.rz) { const rz = JSON.parse(JSON.stringify(m.rz)); R.registrarPonto({ rodizio: rz }, i, lado, n > 0 ? 1 : -1); novo.rz = rz; }
+      if (pid) Object.assign(novo, somarAtleta(m, pid, lado, 1, desfazer ? desfazer.q : "S" + (i + 1), !!desfazer));
+      if (desfazer) { const hs = [...(novo.hist || m.hist || [])]; hs.splice(desfazer.k, 1); novo.hist = hs; }
+      // set fechado e jogo continua: já abre o próximo set (formação do rodízio do set seguinte)
+      if (n > 0 && C.setFechado(ss[i].a, ss[i].b, i) && !C.resultado(esporte, { a: "A", b: "B", sets: ss }).fim) { ss.push({ a: 0, b: 0 }); toast("Fim do " + (i < 2 ? (i + 1) + "º set" : "tiebreak") + ". Trocam de lado."); }
+      salvarManual(novo);
     };
-    const nA = E.manual.nomeA || "Time A", nB = E.manual.nomeB || "Time B";
-    return h("div", { class: "t-card av-ctl" },
+    const tirarAtl = (l, pid) => { const k = ultimoDe(m, pid); if (k < 0) { toast("Esse atleta não tem ponto para desfazer."); return; } const hh = m.hist[k]; mais(hh.l, -1, pid, { k, q: hh.q }); };
+    const nA = m.nomeA || E.nomeA || "Time A", nB = m.nomeB || E.nomeB || "Time B", nomes = { a: nA, b: nB };
+    const jog = m.jog || {}, temTimes = (jog.a || []).length >= 4 && (jog.b || []).length >= 4;
+    const ptsDe = id => ((m.stats || {})[id] || {}).p || 0;
+    const ctl = h("div", { class: "t-card av-ctl" },
       h("span", { class: "t-sub", text: "Marcar pontos" }),
       h("div", { class: "av-ctl-g" },
         h("button", { type: "button", class: "av-mais", onclick: () => mais("a", 1) }, "+1 " + nA),
         h("button", { type: "button", class: "av-mais", onclick: () => mais("b", 1) }, "+1 " + nB),
         h("button", { type: "button", class: "ghost", onclick: () => mais("a", -1) }, "−1 " + nA),
         h("button", { type: "button", class: "ghost", onclick: () => mais("b", -1) }, "−1 " + nB)),
-      h("button", { type: "button", class: "ghost", onclick: ev => { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Toque de novo para zerar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Novo jogo (zerar placar)"; }, 4000); return; } salvar([{ a: 0, b: 0 }]); } }, "Novo jogo (zerar placar)"));
+      h("button", { type: "button", class: "ghost", onclick: ev => { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Toque de novo para zerar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Novo jogo (zerar placar)"; }, 4000); return; }
+        salvarManual({ ...m, sets: [{ a: 0, b: 0 }], stats: {}, hist: [], rz: null, fim: false, jid: novoJid() }); } }, "Novo jogo (zerar placar)"));
+    const pj = blocoPontosJog(m, nomes, (l, p) => [h("button", { type: "button", class: "av-mais t-mini", onclick: () => mais(l, 1, p.id) }, "+1"),
+      h("button", { type: "button", class: "ghost t-mini", "aria-label": "Desfazer ponto de " + p.nome, onclick: () => tirarAtl(l, p.id) }, "−")], ptsDe);
+    // rodízio na piscina (opcional): o mesmo painel da súmula, com as iniciais no lugar do número da touca
+    let rzBox = null;
+    if (temTimes) {
+      const jm = { id: "treino" + (m.jid || ""), sets: m.sets && m.sets.length ? m.sets : [{ a: 0, b: 0 }], rodizio: m.rz ? JSON.parse(JSON.stringify(m.rz)) : null, sancoes: [] };
+      const at = l => (jog[l] || []).map(p => ({ id: p.id, nome: p.nome, num: p.ini || null }));
+      rzBox = h("details", { class: "t-card avrz", open: abreRz || !!m.rz, ontoggle: e => { abreRz = e.currentTarget.open; } },
+        h("summary", { text: "Rodízio na piscina (opcional) — aparece no app e na live" }),
+        R.painel({ h, j: jm, nomeA: nA, nomeB: nB, atletas: { a: at("a"), b: at("b") }, ed: true, fim: !!m.fim, iniciais: true, foto: fotoMan, toast,
+          salvar: () => salvarManual({ ...E.manual, rz: jm.rodizio }), ponto: (l, d) => mais(l, d), render: () => { painelSujo = true; atualizar(); } }));
+    }
+    return h("div", null, ctl, pj, rzBox);
   }
 
   // basquete à mão (rachão/amistoso): +1/+2/+3, quartos de 10 min (prorrogação de 5), relógio que anda sozinho na live
@@ -732,9 +863,11 @@ function montarTx(ctx) {
     const mQ = Number(m.minQ) > 0 ? Number(m.minQ) : 10, mP = Number(m.minP) > 0 ? Number(m.minP) : 5;
     const dur = n => Math.round((/^P/.test(n) ? mP : mQ) * 60);
     const ra = BQ.relogioAgora({ rel: m.rel || { rest: dur(q), rod: false, em: Date.now() } }) || { rest: dur(q), rod: false };
-    const salvar = async novo => { E.manual = { ...m, ...novo }; atualizar(); try { await setDoc(refEstado, { manual: E.manual, atualizado: Date.now() }, { merge: true }); } catch (e) { console.error(e); toast("Não deu para salvar o placar."); } };
+    const salvar = (novo, extra) => salvarManual({ ...m, ...novo }, extra);
     const relAgora = (rod, rest) => ({ rest: rest != null ? rest : ra.rest, rod, em: Date.now(), p: 24 });
-    const pts = (l, n) => { if (m.fim) { toast("Jogo encerrado. Toque em Novo jogo."); return; } const i = ps.findIndex(x => x.n === q); if (i < 0) return; if (n < 0 && !(ps[i][l] > 0)) return; ps[i] = { ...ps[i], [l]: (ps[i][l] || 0) + n }; salvar({ periodos: ps }); };
+    const pts = (l, n, pid, desf) => { if (m.fim) { toast("Jogo encerrado. Toque em Novo jogo."); return; } const qq = desf ? desf.q : q, i = ps.findIndex(x => x.n === qq); if (i < 0) return; if (n < 0 && !(ps[i][l] >= -n)) return; ps[i] = { ...ps[i], [l]: (ps[i][l] || 0) + n };
+      const novo = { periodos: ps }; if (pid) Object.assign(novo, somarAtleta(m, pid, l, Math.abs(n), qq, !!desf)); if (desf) { const hs = [...novo.hist]; hs.splice(desf.k, 1); novo.hist = hs; } salvar(novo); };
+    const tirarAtl = (l, pid) => { const k = ultimoDe(m, pid); if (k < 0) { toast("Esse jogador não tem cesta para desfazer."); return; } const hh = m.hist[k]; pts(hh.l, -hh.n, pid, { k, q: hh.q }); };
     const ta = ps.reduce((t, x) => t + (x.a || 0), 0), tb = ps.reduce((t, x) => t + (x.b || 0), 0), iq = ps.findIndex(x => x.n === q), ultimo = iq === ps.length - 1;
     const proximo = () => {
       if (!ultimo) { const n = ps[iq + 1].n; salvar({ q: n, rel: relAgora(false, dur(n)) }); toast(BQ.nomeQ(n) + " — relógio em " + BQ.fmtRel(dur(n)) + "."); return; }
@@ -749,17 +882,21 @@ function montarTx(ctx) {
     const nomes = { a: nA, b: nB };
     const falta = (l, id, d) => { const i = jog[l].findIndex(p => p.id === id); if (i < 0) return; const f = Math.max(0, (jog[l][i].f || 0) + d); if (f === (jog[l][i].f || 0)) return;
       jog[l][i] = { ...jog[l][i], f }; const x = feq[qf] || (feq[qf] = { a: 0, b: 0 }); x[l] = Math.max(0, (x[l] || 0) + d); salvar({ jog, feq });
-      if (d > 0) { const fe = x[l]; toast("Falta de nº " + (jog[l][i].num ?? "–") + " (" + f + "ª)." + (f >= 5 ? " 5 faltas: tem que sair." : "") + (fe >= 5 ? " " + nomes[l] + " na PENALIDADE (" + fe + " faltas no quarto)." : "")); } };
+      if (d > 0) { const fe = x[l]; toast("Falta de " + (jog[l][i].num != null ? "nº " + jog[l][i].num : jog[l][i].ini || jog[l][i].nome) + " (" + f + "ª)." + (f >= 5 ? " 5 faltas: tem que sair." : "") + (fe >= 5 ? " " + nomes[l] + " na PENALIDADE (" + fe + " faltas no quarto)." : "")); } };
     const emQuadra = (l, id) => { const i = jog[l].findIndex(p => p.id === id); if (i < 0) return; const on = !jog[l][i].on;
       if (on && jog[l].filter(p => p.on).length >= 5) { toast("Já há 5 em quadra: tire um antes."); return; } jog[l][i] = { ...jog[l][i], on }; salvar({ jog }); };
-    const novoJog = (l, nome, num) => { nome = (nome || "").trim(); if (!nome) return; const usados = new Set(jog[l].map(p => p.num)); let n = Number(num) || 0; if (!n || usados.has(n)) { n = 4; while (usados.has(n)) n++; }
-      jog[l].push({ id: l + Date.now().toString(36) + Math.floor(Math.random() * 99), nome, num: n, f: 0, on: jog[l].filter(p => p.on).length < 5 }); salvar({ jog }); };
+    const novoJog = (l, nome, num) => { nome = (nome || "").trim(); if (!nome) return; const usados = new Set(jog[l].map(p => p.num)); let n = num === "" || num == null ? null : Number(num); if (n != null && (Number.isNaN(n) || usados.has(n))) { n = 4; while (usados.has(n)) n++; }
+      if (jog.a.concat(jog.b).some(p => p.nome.toLowerCase() === nome.toLowerCase())) { toast(nome + " já está num dos times."); return; }
+      // sem número (treino): id = mesmo dos cards (foto do elenco) e iniciais no lugar do número
+      const ini = n == null ? iniciaisUnicas([nome], jog.a.concat(jog.b).map(p => p.ini).filter(Boolean))[nome] : null;
+      jog[l].push({ id: n == null ? K.pidNome(nome) : l + Date.now().toString(36) + Math.floor(Math.random() * 99), nome, num: n, ...(ini ? { ini } : {}), f: 0, on: jog[l].filter(p => p.on).length < 5 });
+      salvar({ jog }, n == null && ctx.mini && ctx.mini(nome) ? { fotosMan: { ...(E.fotosMan || {}), [K.pidNome(nome)]: ctx.mini(nome) } } : null); };
     const est = BQ.estadoManual({ jog, feq, q });
     const sugest = (ctx.presentes && ctx.presentes()) || [];
     const ladoJog = l => h("div", { class: "avj-lado", style: "--c:" + BQ.CORES[l].c },
       h("b", { text: nomes[l] + " · " + jog[l].filter(p => p.on).length + "/5 em quadra · faltas no quarto: " + ((feq[qf] && feq[qf][l]) || 0) }),
-      ...jog[l].sort((x, y) => (x.num || 0) - (y.num || 0)).map(p => h("div", { class: "avj-linha" + (p.on ? " on" : "") },
-        h("button", { type: "button", class: "avj-num", title: p.on ? "Em quadra (toque para mandar ao banco)" : "No banco (toque para pôr em quadra)", onclick: () => emQuadra(l, p.id) }, String(p.num ?? "–")),
+      ...jog[l].sort((x, y) => (x.num ?? 999) - (y.num ?? 999) || String(x.nome).localeCompare(String(y.nome), "pt")).map(p => h("div", { class: "avj-linha" + (p.on ? " on" : "") },
+        h("button", { type: "button", class: "avj-num", title: p.on ? "Em quadra (toque para mandar ao banco)" : "No banco (toque para pôr em quadra)", onclick: () => emQuadra(l, p.id) }, String(p.num ?? p.ini ?? "–")),
         h("span", { class: "avj-nome", text: p.nome + (p.on ? "" : " · banco") }),
         h("span", { class: "bq-dots mini" }, [0, 1, 2, 3, 4].map(i => h("i", { class: i < (p.f || 0) ? ((p.f || 0) >= 4 ? "on pen" : "on") : "" }))),
         h("button", { type: "button", class: "ghost t-mini", onclick: () => falta(l, p.id, 1) }, "+ falta"),
@@ -770,7 +907,7 @@ function montarTx(ctx) {
       sugest.length ? h("div", { class: "avj-sug" }, h("small", { text: "Confirmados na lista: " }), ...sugest.filter(n => !jog.a.concat(jog.b).some(p => p.nome === n)).slice(0, 24).map(n => h("button", { type: "button", class: "ghost t-mini", onclick: () => novoJog(l, n) }, "+ " + n))) : null);
     const blocoJog = h("details", { class: "t-card avj", open: !!(m.jog && (m.jog.a || []).length + (m.jog.b || []).length) },
       h("summary", { text: "Jogadores e faltas (opcional) — mostra a quadra no app e na live" }),
-      est && h("div", { class: "rz-box bq-box" }, BQ.quadra({ est, num: id => BQ.numManual({ jog }, id), nomes, clicar: (l, id) => falta(l, id, 1) })),
+      est && h("div", { class: "rz-box bq-box" }, BQ.quadra({ est, num: id => BQ.numManual({ jog }, id), foto: fotoMan, nomes, clicar: (l, id) => falta(l, id, 1) })),
       est && h("p", { class: "cap", text: "Toque num jogador da quadra para marcar falta. Toque no número para mandar ao banco ou pôr em quadra." }),
       ladoJog("a"), ladoJog("b"));
     return h("div", null, h("div", { class: "t-card av-ctl" },
@@ -789,7 +926,10 @@ function montarTx(ctx) {
       h("div", { class: "t-linha" },
         !m.fim && h("button", { type: "button", class: "ghost", onclick: () => salvar({ fim: true, rel: relAgora(false) }) }, "Encerrar jogo"),
         m.fim && h("button", { type: "button", class: "ghost", onclick: () => salvar({ fim: false }) }, "Reabrir jogo"),
-        h("button", { type: "button", class: "ghost", onclick: ev => { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Toque de novo para zerar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Novo jogo (zerar placar)"; }, 4000); return; } salvar({ periodos: Q4(), q: "1Q", rel: relAgora(false, dur("1Q")), fim: false, feq: {}, jog: { a: jog.a.map(p => ({ ...p, f: 0 })), b: jog.b.map(p => ({ ...p, f: 0 })) } }); } }, "Novo jogo (zerar placar)"))), blocoJog);
+        h("button", { type: "button", class: "ghost", onclick: ev => { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Toque de novo para zerar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Novo jogo (zerar placar)"; }, 4000); return; } salvar({ periodos: Q4(), q: "1Q", rel: relAgora(false, dur("1Q")), fim: false, feq: {}, stats: {}, hist: [], jid: novoJid(), jog: { a: jog.a.map(p => ({ ...p, f: 0 })), b: jog.b.map(p => ({ ...p, f: 0 })) } }); } }, "Novo jogo (zerar placar)"))),
+      blocoPontosJog(m, nomes, (l, p) => [1, 2, 3].map(n => h("button", { type: "button", class: "av-mais t-mini", onclick: () => pts(l, n, p.id) }, "+" + n))
+        .concat(h("button", { type: "button", class: "ghost t-mini", "aria-label": "Desfazer a última cesta de " + p.nome, onclick: () => tirarAtl(l, p.id) }, "−")), id => ((m.stats || {})[id] || {}).p || 0),
+      blocoJog);
   }
 
   function cartaoCanal() {
@@ -905,7 +1045,7 @@ function montarTx(ctx) {
     const pids = [cd.p1, cd.modelo === "mu" ? cd.p2 : null].filter(Boolean);
     const p = pids.map(pid => { const x = jl.find(y => y.pid === pid); if (!x) return null; const f = fotos[pid] || {};
       return { pid, lado: x.lado, nome: x.nome || "", num: x.num ?? null, pos: f.pos || "", eq: x.eq || "", escudo: x.escudo || null, c1: x.c[0], c2: x.c[1],
-        foto: f.foto || null, z: f.z ?? 1, x: f.x ?? 0, y: f.y ?? 0, sj: K.statsJogo(J, pid), tor: completo && T && x.eid ? K.statsTorneio(ctx.jogos ? ctx.jogos() : [], pid, x.eid) : null }; }).filter(Boolean);
+        foto: f.foto || fotoMan(pid), z: f.z ?? 1, x: f.x ?? 0, y: f.y ?? 0, sj: K.statsJogo(J, pid), tor: completo && T && x.eid ? K.statsTorneio(ctx.jogos ? ctx.jogos() : [], pid, x.eid) : null }; }).filter(Boolean);
     return { modelo: cd.modelo, estilo: cd.estilo || "tv", transp: cd.transp || 0, rot: (cd.rot || "").trim().slice(0, 40), st: cd.st.slice(0, 3), dur: cd.dur || 0, p };
   }
   const cardNoAr = () => { const c = E && E.card; return !!(c && c.on && (!c.dur || Date.now() < (c.em || 0) + c.dur * 1000)); };

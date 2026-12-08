@@ -121,7 +121,7 @@ export function estadoManual(m) {
   });
   return { q: m.q || "1Q", quadra, faltas, ll: {}, eqQ, tec: { a: { C: 0, B: 0, D: 0 }, b: { C: 0, B: 0, D: 0 } }, tecFora: { a: false, b: false }, tempos: { a: [], b: [] }, seta: null, fora, pend: null, manual: true };
 }
-export const numManual = (m, id) => { for (const l of ["a", "b"]) { const p = ((m && m.jog && m.jog[l]) || []).find(x => x.id === id); if (p) return p.num; } return null; };
+export const numManual = (m, id) => { for (const l of ["a", "b"]) { const p = ((m && m.jog && m.jog[l]) || []).find(x => x.id === id); if (p) return p.num ?? p.ini ?? null; } return null; };
 
 // estatísticas da mesa de um jogo: por atleta e por equipe
 export function resumo(j) {
@@ -177,6 +177,7 @@ function s(tag, at, ...kids) {
 export const CORES = { a: { c: "#ec6a2c", e: "#9b3d0f" }, b: { c: "#2b6fd6", e: "#163f86" } };
 // posições (fração da quadra) de cada um dos 5 em quadra, na metade de cada equipe
 const SLOTS = [[0.12, 0.47], [0.24, 0.16], [0.25, 0.71], [0.39, 0.3], [0.39, 0.6]];
+let fotoSeq = 0;
 export function quadra(o) {
   const { est, num, nomes, capitaes } = o, W = 560, H = 300, m = 10;
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "bq-svg", role: "img", "aria-label": "Quadra com os jogadores em quadra, faltas e posse alternada" });
@@ -207,8 +208,15 @@ export function quadra(o) {
       const [fx, fy] = SLOTS[k] || [0.3, 0.5], cx = li ? W - fx * W : fx * W, cy = fy * H;
       const f = (est.faltas[id] || {}).n || 0, fora = est.fora[id];
       const g = s("g", { class: "bq-jog" + (o.clicar ? " clicavel" : ""), "data-aid": id, tabindex: o.clicar ? 0 : null, role: o.clicar ? "button" : null, "aria-label": o.clicar ? "Falta de nº " + (num(id) ?? "") : null });
-      g.append(s("circle", { cx, cy: cy + 2, r: 21, fill: "rgb(0 0 0 / .25)" }), s("circle", { cx, cy, r: 20, fill: cor.c, stroke: fora ? "#e0282e" : "#fff", "stroke-width": fora ? 4 : 2.5 }),
-        s("text", { x: cx, y: cy + 6, "text-anchor": "middle", "font-size": 17, "font-weight": 800, fill: "#fff", "font-family": "system-ui,sans-serif" }, String(num(id) ?? "–")));
+      const ft = o.foto ? o.foto(id) : null, tn = String(num(id) ?? "–");
+      g.append(s("circle", { cx, cy: cy + 2, r: 21, fill: "rgb(0 0 0 / .25)" }), s("circle", { cx, cy, r: 20, fill: cor.c, stroke: fora ? "#e0282e" : "#fff", "stroke-width": fora ? 4 : 2.5 }));
+      if (ft) { // treino sem número: foto do atleta dentro da bolinha + iniciais numa plaquinha
+        const fid = "bqft" + (++fotoSeq);
+        g.append(s("clipPath", { id: fid }, s("circle", { cx, cy, r: 17 })),
+          s("image", { href: ft, x: cx - 17, y: cy - 17, width: 34, height: 34, "clip-path": "url(#" + fid + ")", preserveAspectRatio: "xMidYMid slice" }),
+          s("rect", { x: cx - 13, y: cy + 9, width: 26, height: 14, rx: 7, fill: cor.c, stroke: "#fff", "stroke-width": 1.2 }),
+          s("text", { x: cx, y: cy + 20, "text-anchor": "middle", "font-size": 11, "font-weight": 800, fill: "#fff", "font-family": "system-ui,sans-serif" }, tn));
+      } else g.append(s("text", { x: cx, y: cy + 6, "text-anchor": "middle", "font-size": tn.length > 2 ? 12 : 17, "font-weight": 800, fill: "#fff", "font-family": "system-ui,sans-serif" }, tn));
       if (capitaes && capitaes[l] === id) g.append(s("circle", { cx: cx + 16, cy: cy - 15, r: 8, fill: "#ffd84a", stroke: "#7a5b00", "stroke-width": 1.5 }), s("text", { x: cx + 16, y: cy - 11, "text-anchor": "middle", "font-size": 10, "font-weight": 900, fill: "#5a4300" }, "C"));
       // 5 bolinhas de falta
       for (let i = 0; i < 5; i++) g.append(s("circle", { cx: cx - 20 + i * 10, cy: cy + 31, r: 4, fill: i < f ? (f >= 4 ? "#e0282e" : "#fff") : "rgb(0 0 0 / .25)", stroke: "#fff", "stroke-width": i < f ? 0 : 0.8 }));

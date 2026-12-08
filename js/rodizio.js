@@ -78,9 +78,11 @@ const LUG_ESQ = [[160, 420], [160, 180], [385, 180], [385, 420]];
 const lugar = (lado, k) => { const [x, y] = LUG_ESQ[k]; return lado === "esq" ? [x, y] : [W - x, H + 35 - y]; };
 const ultimos = new Map(); // chave do desenho -> Map(aid -> [x, y]) para animar o movimento
 
-function boneco(cor, num, nome, olhaDireita, sacando, capitao) {
-  const c = CORES[cor] || CORES.azul, d = olhaDireita ? 1 : -1;
+let fotoSeq = 0;
+function boneco(cor, num, nome, olhaDireita, sacando, capitao, foto) {
+  const c = CORES[cor] || CORES.azul, d = olhaDireita ? 1 : -1, tn = num == null ? "–" : String(num), fid = foto ? "rzft" + (++fotoSeq) : null;
   return [
+
     s("ellipse", { cx: 0, cy: 62, rx: 74, ry: 17, fill: "none", stroke: sacando ? "#ffd84a" : "rgba(255,255,255,.55)", "stroke-width": sacando ? 6 : 3, class: sacando ? "rz-anel" : null }),
     s("ellipse", { cx: 0, cy: 62, rx: 52, ry: 11, fill: "none", stroke: "rgba(255,255,255,.35)", "stroke-width": 2 }),
     s("path", { d: "M-52,64 Q-50,30 -20,26 L20,26 Q50,30 52,64 Z", fill: "#f0ad78", stroke: "#b8774a", "stroke-width": 2 }),
@@ -95,9 +97,14 @@ function boneco(cor, num, nome, olhaDireita, sacando, capitao) {
     s("circle", { cx: d * -1, cy: -16, r: 13.5, fill: "#fff", stroke: c.escuro, "stroke-width": 1.5 }),
     capitao && s("g", { transform: `translate(${d * 24},-30)` }, s("circle", { r: 11, fill: "#ffd84a", stroke: "#8a6a00", "stroke-width": 2 }),
       s("text", { x: 0, y: 5.5, "text-anchor": "middle", "font-size": 15, "font-weight": 900, fill: "#3a2a00", "font-family": "Arial, sans-serif" }, "C")),
-    s("text", { x: d * -1, y: -10.5, "text-anchor": "middle", "font-size": 17, "font-weight": 800, fill: "#111", "font-family": "Arial, sans-serif" }, num == null ? "–" : String(num)),
+    s("text", { x: d * -1, y: -10.5, "text-anchor": "middle", "font-size": tn.length > 2 ? 11 : tn.length > 1 && /\D/.test(tn) ? 14 : 17, "font-weight": 800, fill: "#111", "font-family": "Arial, sans-serif" }, tn),
     s("rect", { x: -74, y: 76, width: 148, height: 30, rx: 15, fill: "rgba(4,18,40,.8)" }),
-    s("text", { x: 0, y: 97.5, "text-anchor": "middle", "font-size": 20, "font-weight": 700, fill: "#fff", "font-family": "Arial, sans-serif" }, (nome || "").length > 12 ? nome.slice(0, 11) + "…" : nome || ""),
+    s("text", { x: foto ? 12 : 0, y: 97.5, "text-anchor": "middle", "font-size": 20, "font-weight": 700, fill: "#fff", "font-family": "Arial, sans-serif" }, (nome || "").length > (foto ? 10 : 12) ? nome.slice(0, foto ? 9 : 11) + "…" : nome || ""),
+    // treino sem touca numerada: miniatura da foto na ponta da plaquinha do nome (identifica o atleta na live)
+    foto && s("g", { transform: "translate(-72,91)" },
+      s("clipPath", { id: fid }, s("circle", { cx: 0, cy: 0, r: 21 })),
+      s("circle", { r: 24, fill: c.cap, stroke: "#fff", "stroke-width": 3 }),
+      s("image", { href: foto, x: -21, y: -21, width: 42, height: 42, "clip-path": "url(#" + fid + ")", preserveAspectRatio: "xMidYMid slice" })),
     sacando && s("g", { transform: `translate(${-d * 46},-34)` },
       s("circle", { r: 13, fill: "#ffd84a", stroke: "#a57c00", "stroke-width": 2 }),
       s("path", { d: "M-12,-3 Q0,4 12,-3 M-6,-11 Q-2,0 -6,11 M6,-11 Q2,0 6,11", fill: "none", stroke: "#a57c00", "stroke-width": 1.6 }))
@@ -147,7 +154,7 @@ export function piscina(o) {
     const lado = ladoDe(l), cor = corDe(rz, l);
     est.pos[l].forEach((aid, k) => {
       const [x, y] = lugar(lado, k), at = (rz.atl && rz.atl[aid]) || {};
-      const g = s("g", { class: "rz-jog" }, s("g", { transform: "scale(1.32)" }, boneco(cor, at.num, at.nome, lado === "esq", est.saque === l && k === 0, !!at.cap)));
+      const g = s("g", { class: "rz-jog" }, s("g", { transform: "scale(1.32)" }, boneco(cor, at.num, at.nome, lado === "esq", est.saque === l && k === 0, !!at.cap, o.foto ? o.foto(aid) : null)));
       const prev = antes.get(aid);
       g.style.transform = `translate(${(prev || [x, y])[0]}px,${(prev || [x, y])[1]}px)`;
       if (!prev) g.style.opacity = "0";
@@ -197,7 +204,7 @@ export function painel(o) {
   if (iMostra < 0) { w.append(h("p", { class: "cap", text: "O mesário ainda não cadastrou a formação inicial." })); return w; }
   const est = estado(rz, iMostra);
   if (iMostra !== iSet) w.append(h("p", { class: "cap", text: "Mostrando como terminou o " + (iMostra < 2 ? "set " + (iMostra + 1) : "tiebreak") + ". Aguardando a formação do próximo set." }));
-  w.append(h("div", { class: "rz-box" }, piscina({ rz, est, nomes, chave: j.id + ":" + iMostra })), legenda(h, rz, est, nomes));
+  w.append(h("div", { class: "rz-box" }, piscina({ rz, est, nomes, chave: j.id + ":" + iMostra, foto: o.foto })), legenda(h, rz, est, nomes));
   if (ed && !o.fim && iMostra === iSet) w.append(controles(o, rz, est, iSet));
   else if (iMostra === iSet && !o.fim) alertas(j, iSet, est, nomes).forEach(a => w.append(h("div", { class: "rz-alerta " + a.nivel }, h("b", { text: "⚠ Regra " + a.regra }), h("span", { text: a.msg }))));
   return w;
@@ -206,7 +213,7 @@ export function painel(o) {
 function elencoOrdenado(lista) { return [...(lista || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999) || String(x.nome).localeCompare(String(y.nome))); }
 function novoRasc(o, iSet, editar) {
   const rz = o.j.rodizio || {}, ant = rz.sets && rz.sets[iSet - 1], atual = rz.sets && rz.sets[iSet];
-  const num = {}; ["a", "b"].forEach(l => (o.atletas[l] || []).forEach(a => { num[a.id] = rz.atl && rz.atl[a.id] && rz.atl[a.id].num != null ? rz.atl[a.id].num : a.num ?? ""; }));
+  const num = {}; ["a", "b"].forEach(l => (o.atletas[l] || []).forEach(a => { num[a.id] = o.iniciais ? a.num : rz.atl && rz.atl[a.id] && rz.atl[a.id].num != null ? rz.atl[a.id].num : a.num ?? ""; }));
   const base = l => elencoOrdenado(o.atletas[l]).slice(0, 4).map(a => a.id);
   const src = editar && atual ? atual : ant;
   return {
@@ -220,10 +227,10 @@ function novoRasc(o, iSet, editar) {
 function formFormacao(o, iSet) {
   const { h, j } = o, r = rasc, nomes = { a: o.nomeA, b: o.nomeB };
   const rzPrev = { toucaA: r.toucaA, atl: {}, elenco: { a: (o.atletas.a || []).map(a => a.id), b: (o.atletas.b || []).map(a => a.id) } };
-  ["a", "b"].forEach(l => (o.atletas[l] || []).forEach(a => { const v = r.num[a.id]; rzPrev.atl[a.id] = { nome: a.nome, num: v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v), ...(o.capitaes && o.capitaes[l] === a.id ? { cap: true } : {}) }; }));
+  ["a", "b"].forEach(l => (o.atletas[l] || []).forEach(a => { const v = r.num[a.id]; rzPrev.atl[a.id] = { nome: a.nome, num: o.iniciais ? v || null : v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v), ...(o.capitaes && o.capitaes[l] === a.id ? { cap: true } : {}) }; }));
   const ok = ["a", "b"].every(l => r.pos[l].length === 4 && r.pos[l].every(Boolean) && new Set(r.pos[l]).size === 4);
   const f = h("div", { class: "rz-form" });
-  f.append(h("p", { class: "cap", text: iSet === 0 ? "Antes do jogo: confira os números das toucas, quem começa em cada lado, quem saca e onde cada atleta começa." : "Novo set: as equipes trocam de lado. Confira quem saca e, se quiserem, mude a formação." }));
+  f.append(h("p", { class: "cap", text: iSet === 0 ? o.iniciais ? "Antes do jogo: confira quem começa em cada lado, quem saca e onde cada atleta começa (na piscina eles aparecem pelas iniciais e pela foto)." : "Antes do jogo: confira os números das toucas, quem começa em cada lado, quem saca e onde cada atleta começa." : "Novo set: as equipes trocam de lado. Confira quem saca e, se quiserem, mude a formação." }));
   // touca, lado e saque
   const chip = (txt, ativo, fn) => h("button", { type: "button", "aria-pressed": String(!!ativo), onclick: () => { fn(); o.render(); } }, txt);
   f.append(
@@ -234,16 +241,16 @@ function formFormacao(o, iSet) {
   if (antF && antF.pos && r.ladoA === estado(o.j.rodizio, iSet - 1).ladoA)
     f.append(h("div", { class: "rz-alerta erro" }, h("b", { text: "⚠ Troca de lado" }), h("span", { text: "Ao fim de cada set as equipes trocam de lado. Aqui está igual ao fim do set anterior: confira \"Do lado esquerdo\"." })));
   // prévia
-  if (ok) f.append(h("div", { class: "rz-box" }, piscina({ rz: rzPrev, est: { pos: r.pos, saque: r.saque, ladoA: r.ladoA, reservas: { a: [], b: [] } }, nomes, chave: "prev:" + j.id })));
+  if (ok) f.append(h("div", { class: "rz-box" }, piscina({ rz: rzPrev, est: { pos: r.pos, saque: r.saque, ladoA: r.ladoA, reservas: { a: [], b: [] } }, nomes, chave: "prev:" + j.id, foto: o.foto })));
   // por equipe: números e posições
   ["a", "b"].forEach(l => {
     const cor = CORES[l === "a" ? r.toucaA : r.toucaA === "azul" ? "vermelha" : "azul"], ats = elencoOrdenado(o.atletas[l]);
     const card = h("div", { class: "rz-eq", style: "--c:" + cor.cap }, h("b", { class: "rz-eqnome", text: nomes[l] + " · touca " + cor.nome.toLowerCase() }));
-    if (ats.length < 4) { card.append(h("p", { class: "cap", text: "Cadastre pelo menos 4 atletas desta equipe na aba Equipes." })); f.append(card); return; }
-    if (ats.length > 8) card.append(h("div", { class: "rz-alerta erro" }, h("b", { text: "⚠ Regra 12.1" }), h("span", { text: "A equipe pode ter no máximo 8 atletas na súmula; esta tem " + ats.length + "." })));
+    if (ats.length < 4) { card.append(h("p", { class: "cap", text: o.iniciais ? "Ponha pelo menos 4 atletas neste time (Montar os times)." : "Cadastre pelo menos 4 atletas desta equipe na aba Equipes." })); f.append(card); return; }
+    if (ats.length > 8 && !o.iniciais) card.append(h("div", { class: "rz-alerta erro" }, h("b", { text: "⚠ Regra 12.1" }), h("span", { text: "A equipe pode ter no máximo 8 atletas na súmula; esta tem " + ats.length + "." })));
     const exJ = expulsos(o.j, iSet); r.pos[l].forEach(id => { if (exJ.has(id)) card.append(h("div", { class: "rz-alerta erro" }, h("b", { text: "⚠ Regra " + RG("46.3") }), h("span", { text: "Há atleta expulso na formação: troque por outro." }))); });
-    card.append(h("span", { class: "cap", text: "Número da touca de cada atleta neste jogo:" }));
-    card.append(h("div", { class: "rz-nums" }, ats.map(a => h("label", { class: "rz-num" },
+    if (!o.iniciais) card.append(h("span", { class: "cap", text: "Número da touca de cada atleta neste jogo:" }));
+    if (!o.iniciais) card.append(h("div", { class: "rz-nums" }, ats.map(a => h("label", { class: "rz-num" },
       h("input", { type: "number", min: 0, max: 99, inputmode: "numeric", value: r.num[a.id], id: "rzn-" + a.id, "aria-label": "Número da touca de " + a.nome, onchange: e => { r.num[a.id] = e.target.value; o.render(); } }),
       h("span", { text: a.nome })))));
     card.append(h("div", { class: "rz-poss" }, POS_NOMES.map((pn, k) => h("label", { class: "t-lbl" }, pn + (k === 0 ? " 🏐" : ""),
@@ -263,6 +270,7 @@ function formFormacao(o, iSet) {
 function confirmar(o, iSet, rzPrev) {
   const j = o.j, r = rasc, rz = j.rodizio || { sets: [] };
   for (const l of ["a", "b"]) {
+    if (o.iniciais) break; // treino: identificação pelas iniciais, sem touca numerada
     const ns = r.pos[l].map(id => rzPrev.atl[id].num).filter(n => n != null && !Number.isNaN(n));
     if (new Set(ns).size !== ns.length) { o.toast("Há números de touca repetidos em " + (l === "a" ? o.nomeA : o.nomeB) + "."); return; }
   }

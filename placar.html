@@ -139,6 +139,7 @@ const simInfo = () => E ? (E.simBq || (E.sim ? E.simInfo || {} : null)) : null;
 const eqDoLado = l => { if (!Tc || !J) return null; const si = simInfo(), eid = J.simAtl ? si && si.eids && si.eids[l] : J[l]; return (Tc.equipes || []).find(e => e.id === eid) || null; };
 function coresLado(l) {
   const si = simInfo(), sc = si && si.cores && si.cores[l]; if (sc && sc[0]) return [sc[0], sc[1] || sc[0]];
+  if (E && E.manual) { const m = E.marca || MARCA[APP] || {}; return l === "b" ? ["#1f4fd1", "#f5b301"] : [m.cor || PAD.a[0], m.destaque || PAD.a[1]]; } // treino: mesmas cores da prévia no app
   const eq = eqDoLado(l); if (eq && eq.cor1) return [eq.cor1, eq.cor2 || eq.cor1];
   const esc = (eq && eq.escudo) || (l === "a" ? E.escudoA : E.escudoB);
   if (esc) { if (coresC[esc] === undefined) { coresC[esc] = null; K.coresDaImagem(esc).then(c => { coresC[esc] = c; fotosRev++; }, () => {}); } if (coresC[esc]) return coresC[esc]; }
@@ -162,7 +163,8 @@ function destaques() { // melhor média de pontos de cada equipe nos jogos anter
 }
 function capitaes() { if (J && J.capitaes) return J.capitaes; const o = {}; ["a", "b"].forEach(l => { const eq = eqDoLado(l); if (eq && eq.capitao) o[l] = eq.capitao; }); return o; }
 function chaveAuto() {
-  if (!E || !E.aoVivo || !J || E.manual) return null;
+  if (!E || !E.aoVivo || !J) return null;
+  if (E.manual) return E.manual.jid && E.manual.jog && ((E.manual.jog.a || []).length || (E.manual.jog.b || []).length) ? "man:" + E.manual.jid : null; // treino com times montados
   if (tcChave && !(Tc && jogosOk)) return null; // espera equipes, capitães e jogos do torneio para começar (abertura com os destaques)
   if (E.simBq) return "sim:" + E.simBq.seed;
   if (E.sim) return "simb:" + (E.inicio || 0);
@@ -196,7 +198,7 @@ function rodarAuto() {
   if (it.modelo === "eq") { const t = timesCard(it.eq); autoCard = t ? { on: true, modelo: "eq", estilo: cfg.estilo || "tv", transp: cfg.transp || 0, rot: it.rot, st: [], dur: 0, ver: "auto" + it.id, rev, em: it.em, p: [], t } : null; return autoCard; }
   const jg = jogosComAtual();
   const p = it.pids.map(pid => { const x = infoAtl(pid); if (!x) return null; pedirFotoA(pid); const f = fotosA[pid] || {}, c = coresLado(x.lado);
-    return { pid, lado: x.lado, nome: x.nome || "", num: x.num ?? null, pos: f.pos || "", eq: x.eq || "", escudo: x.escudo, c1: c[0], c2: c[1], foto: f.foto || null, z: f.z ?? 1, x: f.x ?? 0, y: f.y ?? 0,
+    return { pid, lado: x.lado, nome: x.nome || "", num: x.num ?? null, pos: f.pos || "", eq: x.eq || "", escudo: x.escudo, c1: c[0], c2: c[1], foto: f.foto || fotoMan(pid), z: f.z ?? 1, x: f.x ?? 0, y: f.y ?? 0,
       sj: K.statsJogo(J, pid), tor: x.eid ? K.statsTorneio(jg, pid, x.eid) : null }; }).filter(Boolean);
   if (!p.length || (it.modelo === "mu" && p.length < 2)) { autoCard = null; return null; }
   autoCard = { on: true, modelo: it.modelo, estilo: cfg.estilo || "tv", transp: cfg.transp || 0, rot: it.rot, st: cfg.st && cfg.st.length ? cfg.st.slice(0, 3) : K.ST_PADRAO, dur: 0, ver: "auto" + it.id, rev, em: it.em, p };
@@ -216,6 +218,8 @@ const MARCA = {
   aem: { titulo: "Basquete AEM", logo: "logo.png", escura: "#0b0b0d", cor: "#d7262c", destaque: "#3b8fe0" },
   "aem-treino": { titulo: "Basquete AEM", logo: "logo.png", escura: "#0b0b0d", cor: "#d7262c", destaque: "#3b8fe0" }
 };
+// treino: miniaturas das fotos do elenco dos times montados (ao_vivo/{app}.fotosMan)
+const fotoMan = id => (E && E.fotosMan && E.fotosMan[id]) || null;
 function pintarRodizio() {
   const box = $("rz");
   if (E && E.sim) J = av.simNoTempo(E.esporte || "biribol", E, Date.now());
@@ -229,14 +233,14 @@ function pintarRodizio() {
     const num = id => { if (J.mjog) return BQ.numManual(J.mjog, id); if (J.simAtl && J.simAtl[id]) return J.simAtl[id].num; for (const e of ((T && T.equipes) || [])) { const a = (e.atletas || []).find(x => x.id === id); if (a) return a.num; } return null; };
     const cap = J.capitaes || (T ? { a: ((T.equipes || []).find(e => e.id === J.a) || {}).capitao, b: ((T.equipes || []).find(e => e.id === J.b) || {}).capitao } : null);
     box.classList.add("bq-trans"); { const op = Number(q.get("quadraop")); box.style.setProperty("--piso", E && E.transpRz != null ? 1 - E.transpRz / 100 : q.get("quadraop") != null && op >= 0 && op <= 100 ? op / 100 : 0.3); }
-    box.append(BQ.quadra({ est, num, nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, capitaes: cap }));
+    box.append(BQ.quadra({ est, num, foto: fotoMan, nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, capitaes: cap }));
     box.classList.add("on"); return;
   }
-  const rz = COM_RZ && E && E.aoVivo && J && !E.manual && J.rodizio;
+  const rz = COM_RZ && E && E.aoVivo && J && J.rodizio;
   const i = rz ? R.setComFormacao(rz, Math.max(0, (J.sets || []).length - 1)) : -1;
   if (i < 0) { box.classList.remove("on"); box.textContent = ""; return; }
   box.textContent = "";
-  box.append(R.piscina({ rz, est: R.estado(rz, i), nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, chave: "ov:" + J.id + ":" + i }));
+  box.append(R.piscina({ rz, est: R.estado(rz, i), nomes: { a: E.nomeA || "Equipe A", b: E.nomeB || "Equipe B" }, chave: "ov:" + J.id + ":" + i, foto: fotoMan }));
   // &quadraop=0..100: deck e água da piscina transparentes (bonequinhos, nomes e rede inteiros)
   // transparência escolhida no app (ao_vivo/{app}.transpRz, %) tem prioridade sobre o &quadraop do link
   { const op = Number(q.get("quadraop")), tr = E && E.transpRz != null ? 1 - E.transpRz / 100 : q.get("quadraop") != null && op >= 0 && op <= 100 ? op / 100 : null;
