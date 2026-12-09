@@ -958,10 +958,10 @@ function montarTx(ctx) {
   // vale para todos os links já colados no PRISM/OBS (tem prioridade sobre o &quadraop do link)
   function sliderTranspRz() {
     const nome = esporte === "biribol" ? "piscina do rodízio" : "quadra";
-    const atual = E && E.transpRz != null ? E.transpRz : null, val = atual != null ? atual : (esporte === "biribol" ? 0 : 70);
+    const atual = E && E.transpRz != null ? E.transpRz : null, val = atual != null ? atual : (esporte === "biribol" && !MANUAL ? 0 : 70); // treino do biribol: piscina 70% transparente
     const r = h("b", { text: val + "%" });
     return h("label", { class: "t-lbl av-transp" }, h("span", null, "Transparência do fundo da " + nome + " na live: ", r,
-        atual == null ? h("small", { text: esporte === "biribol" ? " (padrão: o do link)" : " (padrão: o do link, 70%)" }) : null),
+        atual == null ? h("small", { text: esporte === "biribol" && !MANUAL ? " (padrão: o do link)" : " (padrão: o do link, 70%)" }) : null),
       h("input", { type: "range", min: 0, max: 90, step: 10, value: val,
         oninput: e => { r.textContent = e.target.value + "%"; },
         onchange: e => { const v = Number(e.target.value); setDoc(refEstado, { transpRz: v, atualizado: Date.now() }, { merge: true })
@@ -981,9 +981,9 @@ function montarTx(ctx) {
         esporte !== "biribol" && h("button", { type: "button", class: "ghost", onclick: () => { const u = url + "&quadra=1"; navigator.clipboard && navigator.clipboard.writeText(u).then(() => toast("Link do placar + quadra copiado."), () => toast(u)); } }, "Copiar link placar + quadra"),
         esporte !== "biribol" && h("button", { type: "button", class: "ghost", onclick: () => { const u = url + "&quadra=1&quadrapos=dir&quadraop=20"; navigator.clipboard && navigator.clipboard.writeText(u).then(() => toast("Link do placar + quadra à direita (80% transparente) copiado."), () => toast(u)); } }, "Copiar link placar + quadra à direita"),
         esporte !== "biribol" && h("button", { type: "button", class: "ghost", onclick: () => { const u = url + "&so=quadra"; navigator.clipboard && navigator.clipboard.writeText(u).then(() => toast("Link da quadra copiado."), () => toast(u)); } }, "Copiar link só da quadra"),
-        esporte === "biribol" && !MANUAL && h("button", { type: "button", class: "ghost", onclick: () => { const u = url + "&rodizio=1&quadrapos=dir&quadraop=20"; navigator.clipboard && navigator.clipboard.writeText(u).then(() => toast("Link do placar + rodízio à direita (80% transparente) copiado."), () => toast(u)); } }, "Copiar link placar + rodízio à direita"),
-        esporte === "biribol" && !MANUAL && h("button", { type: "button", class: "ghost", onclick: () => { const u = url + "&so=rodizio"; navigator.clipboard && navigator.clipboard.writeText(u).then(() => toast("Link do rodízio copiado."), () => toast(u)); } }, "Copiar link do rodízio")),
-      (esporte !== "biribol" || !MANUAL) && podeEditar() && sliderTranspRz(),
+        esporte === "biribol" && h("button", { type: "button", class: "ghost", onclick: () => { const op = MANUAL ? 30 : 20, u = url + "&rodizio=1&quadrapos=dir&quadraop=" + op; navigator.clipboard && navigator.clipboard.writeText(u).then(() => toast("Link do placar + rodízio à direita (" + (100 - op) + "% transparente) copiado."), () => toast(u)); } }, "Copiar link placar + rodízio à direita"),
+        esporte === "biribol" && h("button", { type: "button", class: "ghost", onclick: () => { const u = url + "&so=rodizio"; navigator.clipboard && navigator.clipboard.writeText(u).then(() => toast("Link do rodízio copiado."), () => toast(u)); } }, "Copiar link do rodízio")),
+      podeEditar() && sliderTranspRz(),
       h("ul", { class: "cap av-dicas" },
         h("li", { text: "OBS / Streamlabs Desktop: Fontes › + › Navegador (Browser). Cole o link, largura 1280 e altura 200, e posicione no topo do vídeo." }),
         h("li", { text: "Prism Live (celular): Widget › Web (ou Navegador) e cole o link." }),
