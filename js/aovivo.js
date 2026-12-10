@@ -772,18 +772,61 @@ function montarTx(ctx) {
   // placar à mão (treino/rachão): grava o objeto "manual" inteiro (updateDoc troca o campo todo; setDoc com merge
   // juntaria mapas antigos, como as estatísticas do jogo anterior)
   async function salvarManual(novo, extra) {
-    E.manual = novo; atualizar();
+    E.manual = novo; atualizar(); agendarRegistro(novo);
     try { await updateDoc(refEstado, { manual: novo, ...(extra || {}), atualizado: Date.now() }); } catch (e) { console.error(e); toast("Não deu para salvar o placar."); }
   }
+  /* jogos do treino guardados para a aba Desempenho: doc ao_vivo/tj_{app}_{jid} (mesma regra do Ao vivo, sem regra nova)
+     { tj: app, esporte, jid, dia, em, rotulo, titulo, nomeA, nomeB, sets|periodos, pts:{a,b}, setsG:{a,b}, venc: "a"|"b"|null, fim,
+       jog: {a:[{id,nome,f}], b}, stats: {pid:{p,b,as,c1,c2,c3,pq}} } — gravado 3 s depois do último lance (e na hora, ao trocar de jogo) */
+  let pendTj = null;
+  function agendarRegistro(m) {
+    if (!MANUAL || !m || !m.jid) return;
+    if (pendTj && pendTj.jid !== m.jid) { clearTimeout(pendTj.t); registrarJogoTreino(pendTj.m, pendTj.rot); pendTj = null; }
+    const jog = m.jog || {}; if (!((jog.a || []).length + (jog.b || []).length)) return;
+    if (pendTj) clearTimeout(pendTj.t);
+    const snap = JSON.parse(JSON.stringify(m)), rot = E && E.rotulo || ctx.rotuloManual || "Rachão", tit = E && E.titulo || null;
+    pendTj = { jid: m.jid, m: snap, rot: [rot, tit], t: setTimeout(() => { const p = pendTj; pendTj = null; if (p) registrarJogoTreino(p.m, p.rot); }, 3000) };
+  }
+  if (MANUAL && typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && pendTj) { clearTimeout(pendTj.t); const p = pendTj; pendTj = null; registrarJogoTreino(p.m, p.rot); } });
+  async function registrarJogoTreino(m, [rotulo, titulo]) {
+    try {
+      const bir = esporte === "biribol", pts = { a: 0, b: 0 }, setsG = { a: 0, b: 0 };
+      let venc = null, fim = !!m.fim, placar = {};
+      if (bir) {
+        const ss = (m.sets || []).map(x => ({ a: x.a || 0, b: x.b || 0 })).filter((x, i) => i === 0 || x.a || x.b);
+        ss.forEach((x, i) => { pts.a += x.a; pts.b += x.b; if (C.setFechado(x.a, x.b, i)) setsG[x.a > x.b ? "a" : "b"]++; });
+        const r = C.resultado(esporte, { a: "A", b: "B", sets: ss }); if (r.fim) { fim = true; venc = setsG.a > setsG.b ? "a" : "b"; }
+        placar = { sets: ss };
+      } else {
+        const ps = (m.periodos || []).map(x => ({ n: x.n, a: x.a || 0, b: x.b || 0 })); ps.forEach(x => { pts.a += x.a; pts.b += x.b; });
+        if (fim && pts.a !== pts.b) venc = pts.a > pts.b ? "a" : "b"; placar = { periodos: ps };
+      }
+      const stats = m.stats || {}, temPts = pts.a + pts.b > 0 || Object.values(stats).some(s => (s.p || 0) + (s.b || 0) + (s.as || 0) > 0);
+      if (!temPts) return;
+      const jog = {}; ["a", "b"].forEach(l => { jog[l] = ((m.jog || {})[l] || []).map(p => ({ id: p.id, nome: p.nome, ...(p.f ? { f: p.f } : {}) })); });
+      const d = new Date(), dia = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      const rec = JSON.parse(JSON.stringify({ tj: ctx.appBase || ctx.app, esporte, jid: m.jid, dia, em: Date.now(), rotulo: rotulo || null, titulo: titulo || null, nomeA: m.nomeA || "Time A", nomeB: m.nomeB || "Time B",
+        ...placar, pts, setsG, venc, fim, jog, stats }));
+      await setDoc(doc(db, "ao_vivo", "tj_" + (ctx.appBase || ctx.app) + "_" + m.jid), rec);
+    } catch (e) { console.error("registro do treino", e); }
+  }
   // pontos por atleta no treino (cards da live): stats[pid] = { p, pq:{"S1"|"1Q": n}, c1/c2/c3 no basquete }; hist = pilha para desfazer
-  function somarAtleta(m, pid, l, n, q, desfazer) {
+  function somarAtleta(m, pid, l, n, q, desfazer, tipo) {
     const stats = JSON.parse(JSON.stringify(m.stats || {})), st = stats[pid] || (stats[pid] = { p: 0 }), hist = [...(m.hist || [])];
     const k = desfazer ? -1 : 1;
+    // bloqueio/toco (b) e assistência (as): só a estatística do atleta, o placar não muda
+    if (tipo) { st[tipo] = Math.max(0, (st[tipo] || 0) + k); if (!desfazer) { hist.push({ pid, l, t: tipo, q }); while (hist.length > 80) hist.shift(); } return { stats, hist }; }
     st.p = Math.max(0, (st.p || 0) + k * n); st.pq = { ...(st.pq || {}) }; st.pq[q] = Math.max(0, (st.pq[q] || 0) + k * n);
     if (esporte !== "biribol") st["c" + n] = Math.max(0, (st["c" + n] || 0) + k);
-    if (!desfazer) { hist.push({ pid, l, n, q }); while (hist.length > 60) hist.shift(); }
+    if (!desfazer) { hist.push({ pid, l, n, q }); while (hist.length > 80) hist.shift(); }
     return { stats, hist };
   }
+  // +bloqueio/+assistência do atleta e o desfazer deles (sem mexer no placar)
+  const extraAtl = (m, pid, l, tipo, q) => { if (m.fim) { toast("Jogo encerrado. Toque em Novo jogo."); return; } salvarManual({ ...m, ...somarAtleta(m, pid, l, 0, q, false, tipo) }); };
+  const tirarExtra = (m, k) => { const hh = m.hist[k], r = somarAtleta(m, hh.pid, hh.l, 0, hh.q, true, hh.t); const hs = [...r.hist]; hs.splice(k, 1); salvarManual({ ...m, stats: r.stats, hist: hs }); };
+  const rotStat = esporte === "biribol" ? { b: "Bloq", as: "Ast" } : { b: "Toco", as: "Ast" };
+  const botoesExtra = (m, l, p, q) => ["b", "as"].map(t => h("button", { type: "button", class: "ghost t-mini avp-x", title: (t === "b" ? (esporte === "biribol" ? "Bloqueio" : "Toco") : "Assistência") + " de " + p.nome, onclick: () => extraAtl(m, p.id, l, t, q) }, "+" + rotStat[t]));
+  const linhaStat = (m, id) => { const st = (m.stats || {})[id] || {}; return (st.p || 0) + " pts" + (st.b ? " · " + st.b + " " + rotStat.b.toLowerCase() : "") + (st.as ? " · " + st.as + " ast" : ""); };
   const ultimoDe = (m, pid) => { const hs = m.hist || []; for (let i = hs.length - 1; i >= 0; i--) if (hs[i].pid === pid) return i; return -1; };
   const avatar = n => ctx.avatar ? ctx.avatar(n) : h("span", { class: "el-av el-ini", "aria-hidden": "true", text: (iniciaisUnicas([n])[n] || "?") });
   const fotoMan = id => (E && E.fotosMan && E.fotosMan[id]) || null;
@@ -792,11 +835,11 @@ function montarTx(ctx) {
     const jog = m.jog || {}, temJog = (jog.a || []).length + (jog.b || []).length;
     if (!temJog) return null;
     const lin = (l, p) => h("div", { class: "avp-lin" + (esporte !== "biribol" && !p.on ? " banco" : "") },
-      avatar(p.nome), h("span", { class: "avp-ini", text: p.num ?? p.ini ?? "" }), h("span", { class: "avp-nome", text: p.nome }), h("b", { class: "avp-pts", text: ptsDe(p.id) + " pts" }),
+      avatar(p.nome), h("span", { class: "avp-ini", text: p.num ?? p.ini ?? "" }), h("span", { class: "avp-nome", text: p.nome }), h("b", { class: "avp-pts", text: linhaStat(m, p.id) }),
       h("div", { class: "avp-bts" }, botoes(l, p)));
     return h("details", { class: "t-card avp", open: abrePts, ontoggle: e => { abrePts = e.currentTarget.open; } },
-      h("summary", { text: "Pontos por atleta (aparecem nos cards da live)" }),
-      h("p", { class: "cap", text: "O ponto do atleta já soma no placar do time. \"−\" desfaz o último ponto dele." }),
+      h("summary", { text: "Pontos, " + (esporte === "biribol" ? "bloqueios" : "tocos") + " e assistências por atleta (cards da live e Desempenho)" }),
+      h("p", { class: "cap", text: "O ponto do atleta já soma no placar do time; " + (esporte === "biribol" ? "bloqueio" : "toco") + " e assistência contam só para o atleta. \"−\" desfaz o último lance dele. Os números ficam guardados na aba Desempenho." }),
       ["a", "b"].map(l => h("div", { class: "avp-eq", style: "--c:" + (l === "a" ? "#1f5fd1" : "#d8262d") }, h("b", { class: "avp-tit", text: nomes[l] }),
         ...[...(jog[l] || [])].sort((x, y) => (esporte !== "biribol" ? (y.on ? 1 : 0) - (x.on ? 1 : 0) : 0) || String(x.nome).localeCompare(String(y.nome), "pt")).map(p => lin(l, p)))));
   }
@@ -828,7 +871,8 @@ function montarTx(ctx) {
       if (n > 0 && C.setFechado(ss[i].a, ss[i].b, i) && !C.resultado(esporte, { a: "A", b: "B", sets: ss }).fim) { ss.push({ a: 0, b: 0 }); toast("Fim do " + (i < 2 ? (i + 1) + "º set" : "tiebreak") + ". Trocam de lado."); }
       salvarManual(novo);
     };
-    const tirarAtl = (l, pid) => { const k = ultimoDe(m, pid); if (k < 0) { toast("Esse atleta não tem ponto para desfazer."); return; } const hh = m.hist[k]; mais(hh.l, -1, pid, { k, q: hh.q }); };
+    const tirarAtl = (l, pid) => { const k = ultimoDe(m, pid); if (k < 0) { toast("Esse atleta não tem lance para desfazer."); return; } const hh = m.hist[k]; if (hh.t) { tirarExtra(m, k); return; } mais(hh.l, -1, pid, { k, q: hh.q }); };
+    const setAtual = () => { const ss = (m.sets || []).map(x => ({ a: x.a || 0, b: x.b || 0 })); const i = ss.findIndex((x, k) => !C.setFechado(x.a, x.b, k)); return "S" + ((i < 0 ? Math.max(0, ss.length - 1) : i) + 1); };
     const nA = m.nomeA || E.nomeA || "Time A", nB = m.nomeB || E.nomeB || "Time B", nomes = { a: nA, b: nB };
     const jog = m.jog || {}, temTimes = (jog.a || []).length >= 4 && (jog.b || []).length >= 4;
     const ptsDe = id => ((m.stats || {})[id] || {}).p || 0;
@@ -841,8 +885,8 @@ function montarTx(ctx) {
         h("button", { type: "button", class: "ghost", onclick: () => mais("b", -1) }, "−1 " + nB)),
       h("button", { type: "button", class: "ghost", onclick: ev => { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Toque de novo para zerar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Novo jogo (zerar placar)"; }, 4000); return; }
         salvarManual({ ...m, sets: [{ a: 0, b: 0 }], stats: {}, hist: [], rz: null, fim: false, jid: novoJid() }); } }, "Novo jogo (zerar placar)"));
-    const pj = blocoPontosJog(m, nomes, (l, p) => [h("button", { type: "button", class: "av-mais t-mini", onclick: () => mais(l, 1, p.id) }, "+1"),
-      h("button", { type: "button", class: "ghost t-mini", "aria-label": "Desfazer ponto de " + p.nome, onclick: () => tirarAtl(l, p.id) }, "−")], ptsDe);
+    const pj = blocoPontosJog(m, nomes, (l, p) => [h("button", { type: "button", class: "av-mais t-mini", onclick: () => mais(l, 1, p.id) }, "+1"), ...botoesExtra(m, l, p, setAtual()),
+      h("button", { type: "button", class: "ghost t-mini", "aria-label": "Desfazer o último lance de " + p.nome, onclick: () => tirarAtl(l, p.id) }, "−")], ptsDe);
     // rodízio na piscina (opcional): o mesmo painel da súmula, com as iniciais no lugar do número da touca
     let rzBox = null;
     if (temTimes) {
@@ -867,7 +911,7 @@ function montarTx(ctx) {
     const relAgora = (rod, rest) => ({ rest: rest != null ? rest : ra.rest, rod, em: Date.now(), p: 24 });
     const pts = (l, n, pid, desf) => { if (m.fim) { toast("Jogo encerrado. Toque em Novo jogo."); return; } const qq = desf ? desf.q : q, i = ps.findIndex(x => x.n === qq); if (i < 0) return; if (n < 0 && !(ps[i][l] >= -n)) return; ps[i] = { ...ps[i], [l]: (ps[i][l] || 0) + n };
       const novo = { periodos: ps }; if (pid) Object.assign(novo, somarAtleta(m, pid, l, Math.abs(n), qq, !!desf)); if (desf) { const hs = [...novo.hist]; hs.splice(desf.k, 1); novo.hist = hs; } salvar(novo); };
-    const tirarAtl = (l, pid) => { const k = ultimoDe(m, pid); if (k < 0) { toast("Esse jogador não tem cesta para desfazer."); return; } const hh = m.hist[k]; pts(hh.l, -hh.n, pid, { k, q: hh.q }); };
+    const tirarAtl = (l, pid) => { const k = ultimoDe(m, pid); if (k < 0) { toast("Esse jogador não tem lance para desfazer."); return; } const hh = m.hist[k]; if (hh.t) { tirarExtra(m, k); return; } pts(hh.l, -hh.n, pid, { k, q: hh.q }); };
     const ta = ps.reduce((t, x) => t + (x.a || 0), 0), tb = ps.reduce((t, x) => t + (x.b || 0), 0), iq = ps.findIndex(x => x.n === q), ultimo = iq === ps.length - 1;
     const proximo = () => {
       if (!ultimo) { const n = ps[iq + 1].n; salvar({ q: n, rel: relAgora(false, dur(n)) }); toast(BQ.nomeQ(n) + " — relógio em " + BQ.fmtRel(dur(n)) + "."); return; }
@@ -928,7 +972,7 @@ function montarTx(ctx) {
         m.fim && h("button", { type: "button", class: "ghost", onclick: () => salvar({ fim: false }) }, "Reabrir jogo"),
         h("button", { type: "button", class: "ghost", onclick: ev => { const b = ev.currentTarget; if (!b.dataset.armado) { b.dataset.armado = "1"; b.textContent = "Toque de novo para zerar"; setTimeout(() => { delete b.dataset.armado; b.textContent = "Novo jogo (zerar placar)"; }, 4000); return; } salvar({ periodos: Q4(), q: "1Q", rel: relAgora(false, dur("1Q")), fim: false, feq: {}, stats: {}, hist: [], jid: novoJid(), jog: { a: jog.a.map(p => ({ ...p, f: 0 })), b: jog.b.map(p => ({ ...p, f: 0 })) } }); } }, "Novo jogo (zerar placar)"))),
       blocoPontosJog(m, nomes, (l, p) => [1, 2, 3].map(n => h("button", { type: "button", class: "av-mais t-mini", onclick: () => pts(l, n, p.id) }, "+" + n))
-        .concat(h("button", { type: "button", class: "ghost t-mini", "aria-label": "Desfazer a última cesta de " + p.nome, onclick: () => tirarAtl(l, p.id) }, "−")), id => ((m.stats || {})[id] || {}).p || 0),
+        .concat(botoesExtra(m, l, p, q), h("button", { type: "button", class: "ghost t-mini", "aria-label": "Desfazer o último lance de " + p.nome, onclick: () => tirarAtl(l, p.id) }, "−")), id => ((m.stats || {})[id] || {}).p || 0),
       blocoJog);
   }
 

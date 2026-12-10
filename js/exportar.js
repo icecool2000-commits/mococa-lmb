@@ -291,6 +291,41 @@ function barrasPDF(doc, y, itens, opts, logo) {
   doc.setTextColor("#1a1a1a"); doc.setFont("helvetica", "normal");
   return y + 5;
 }
+// tópicos (lista com marcador), quebrando linha e página
+function listaPDF(doc, y, itens, logo) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  if (!itens.length) { doc.setFontSize(9); doc.setTextColor("#777"); doc.text("Nada a destacar.", 14, y + 4); doc.setTextColor("#1a1a1a"); return y + 9; }
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9.2);
+  itens.forEach(t => {
+    const ls = doc.splitTextToSize(String(t), W - 34);
+    if (y + ls.length * 4.4 > H - 16) { doc.addPage(); y = cabecalho(doc, logo, doc.__D.T.nome, doc.__sub); doc.setFont("helvetica", "normal"); doc.setFontSize(9.2); }
+    doc.setFillColor(doc.__marca.cor); doc.circle(15.5, y + 2.6, 0.9, "F"); doc.setTextColor("#222");
+    ls.forEach((l, i) => doc.text(l, 19, y + 3.6 + i * 4.4)); y += ls.length * 4.4 + 1.8;
+  });
+  doc.setTextColor("#1a1a1a"); return y + 2;
+}
+// gráfico de linhas (séries no tempo), com eixo, grade e legenda
+function linhasPDF(doc, y, series, logo) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), alt = 62;
+  const pts = series.flatMap(s => s.pts); if (pts.length < 2) { doc.setFontSize(9); doc.setTextColor("#777"); doc.text("Poucos jogos para o gráfico.", 14, y + 4); doc.setTextColor("#1a1a1a"); return y + 9; }
+  if (y + alt + 14 > H - 16) { doc.addPage(); y = cabecalho(doc, logo, doc.__D.T.nome, doc.__sub); }
+  const x0 = 22, x1 = W - 12, y0 = y + 3, y1 = y + alt;
+  const tx0 = Math.min(...pts.map(p => p.x)), tx1 = Math.max(tx0 + 1, ...pts.map(p => p.x)), ymax = Math.max(4, Math.ceil(Math.max(...pts.map(p => p.y)) / 4) * 4);
+  const X = v => x0 + (v - tx0) / (tx1 - tx0) * (x1 - x0), Y = v => y1 - v / ymax * (y1 - y0);
+  doc.setDrawColor("#dde3ea"); doc.setLineWidth(0.2); doc.setFontSize(7); doc.setTextColor("#888");
+  for (let i = 0; i <= 4; i++) { const v = ymax * i / 4; doc.line(x0, Y(v), x1, Y(v)); doc.text(String(v), x0 - 2, Y(v) + 1, { align: "right" }); }
+  const rots = [...new Map(pts.sort((a, b) => a.x - b.x).map(p => [p.rot, p])).values()], passo = Math.max(1, Math.ceil(rots.length / 7));
+  rots.filter((_, i) => i % passo === 0).forEach(p => doc.text(String(p.rot || "").slice(0, 5), X(p.x), y1 + 4, { align: "center" }));
+  series.forEach(s => {
+    const ps = [...s.pts].sort((a, b) => a.x - b.x); if (!ps.length) return;
+    doc.setDrawColor(s.cor); doc.setFillColor(s.cor); doc.setLineWidth(0.6);
+    const mm = ps.map((p, i) => { const w = ps.slice(Math.max(0, i - 2), i + 1); return [X(p.x), Y(w.reduce((t, z) => t + z.y, 0) / w.length)]; });
+    for (let i = 1; i < mm.length; i++) doc.line(mm[i - 1][0], mm[i - 1][1], mm[i][0], mm[i][1]);
+    ps.forEach(p => doc.circle(X(p.x), Y(p.y), 0.9, "F"));
+  });
+  let lx = x0; doc.setFontSize(8); series.forEach(s => { doc.setFillColor(s.cor); doc.rect(lx, y1 + 7, 3, 3, "F"); doc.setTextColor("#444"); doc.text(s.nome, lx + 4.5, y1 + 9.6); lx += doc.getTextWidth(s.nome) + 14; });
+  doc.setTextColor("#1a1a1a"); doc.setLineWidth(0.2); return y1 + 15;
+}
 function quadros(doc, y, numeros, logo) {
   const m = doc.__marca, W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), col = 3, gap = 4, w = (W - 20 - gap * (col - 1)) / col, h = 21;
   numeros.forEach(([rot, v, sub], i) => {
@@ -884,16 +919,20 @@ export async function sumulaXLSX(T, j, esporte, marca) {
 // spec = { titulo, sub, arquivo, blocos: [
 //   { t: "quadros", titulo, itens: [[rótulo, valor, detalhe]] },
 //   { t: "barras", titulo, cap, itens: [{ nome, sub, v, txt, extra, hi }], pos, saldo },
-//   { t: "tabela", titulo, cap, cab: [..], linhas: [[..]], esq: [índices alinhados à esquerda] } ] }
+//   { t: "tabela", titulo, cap, cab: [..], linhas: [[..]], esq: [índices alinhados à esquerda] },
+//   { t: "lista", titulo, itens: ["texto", ...] },                       (tópicos)
+//   { t: "linhas", titulo, cap, series: [{ nome, cor, pts: [{ x, y, rot }] }] } ] }   (gráfico de linhas; x = tempo)
 const nomeArq = s => (s || "estatisticas").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
 // texto seguro para as fontes padrão do PDF (sem emoji e com sinal de menos comum)
-const txtPDF = v => v == null ? "–" : typeof v === "number" ? v : String(v).replace(/−/g, "-").replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "").replace(/\s{2,}/g, " ").trim();
+const txtPDF = v => v == null ? "–" : typeof v === "number" ? v : String(v).replace(/−/g, "-").replace(/→/g, "->").replace(/[▲▼■]/g, "").replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "").replace(/\s{2,}/g, " ").trim();
 export async function estatPDF(specIn, marca) {
   const jsPDF = await libPDF(), logo = await logoDataUrl(marca.logo, marca.fundoLogo);
   // limitePDF: listas longas só com os primeiros no PDF (o Excel leva tudo)
   const spec = { ...specIn, titulo: txtPDF(specIn.titulo), sub: txtPDF(specIn.sub || ""), blocos: specIn.blocos.map(b => b.t === "quadros" ? { ...b, itens: b.itens.map(i => i.map(txtPDF)) }
     : b.t === "barras" ? { ...b, cap: b.limitePDF && b.itens.length > b.limitePDF ? (b.cap ? b.cap + " · " : "") + "os " + b.limitePDF + " primeiros (lista completa no Excel)" : b.cap, itens: (b.limitePDF ? b.itens.slice(0, b.limitePDF) : b.itens).map(i => ({ ...i, nome: txtPDF(i.nome), sub: i.sub && txtPDF(i.sub), txt: txtPDF(i.txt != null ? i.txt : i.fmt != null ? i.fmt : i.v), extra: i.extra && txtPDF(i.extra) })) }
+    : b.t === "lista" ? { ...b, itens: (b.itens || []).map(txtPDF) } : b.t === "linhas" ? b
     : { ...b, linhas: b.linhas.map(l => l.map(txtPDF)) }) };
+  spec.blocos.forEach(b => { if (b.titulo) b.titulo = txtPDF(b.titulo); if (b.cap) b.cap = txtPDF(b.cap); });
   const largo = spec.blocos.some(b => b.t === "tabela" && b.cab.length > 9);
   const doc = pdfBase(jsPDF, marca, { T: { nome: spec.titulo } }, spec.sub || "Estatísticas", largo ? "landscape" : "portrait");
   let y = cabecalho(doc, logo, spec.titulo, spec.sub || "");
@@ -903,6 +942,11 @@ export async function estatPDF(specIn, marca) {
       y = secao(doc, y, b.titulo, logo);
       if (b.cap) { doc.setFontSize(8.5); doc.setTextColor("#666"); doc.text(doc.splitTextToSize(b.cap, doc.internal.pageSize.getWidth() - 24)[0], 14, y); doc.setTextColor("#1a1a1a"); y += 4; }
       y = barrasPDF(doc, y, b.itens.map(i => ({ ...i, txt: i.txt != null ? i.txt : i.fmt })), { pos: b.pos, saldo: b.saldo }, logo);
+    } else if (b.t === "lista") { y = secao(doc, y, b.titulo, logo); y = listaPDF(doc, y, b.itens, logo); }
+    else if (b.t === "linhas") {
+      y = secao(doc, y, b.titulo, logo);
+      if (b.cap) { doc.setFontSize(8.5); doc.setTextColor("#666"); doc.text(doc.splitTextToSize(b.cap, doc.internal.pageSize.getWidth() - 24)[0], 14, y); doc.setTextColor("#1a1a1a"); y += 2; }
+      y = linhasPDF(doc, y, b.series, logo);
     } else if (b.t === "tabela") {
       y = secao(doc, y, b.titulo, logo);
       if (b.cap) { doc.setFontSize(8.5); doc.setTextColor("#666"); doc.text(doc.splitTextToSize(b.cap, doc.internal.pageSize.getWidth() - 24)[0], 14, y); doc.setTextColor("#1a1a1a"); y += 4; }
@@ -925,6 +969,12 @@ export async function estatXLSX(spec, marca) {
     else if (b.t === "barras") {
       tituloSecao(ws, b.titulo, E);
       tabelaXL(ws, ["#", "Nome", "Valor", "Detalhe"], b.itens.map((i, k) => [b.pos === false ? "" : k + 1, i.nome + (i.sub ? " · " + i.sub : ""), i.txt != null ? i.txt : i.fmt != null ? i.fmt : i.v, i.extra || ""]), E, { esq: [1, 3], negrito: [2] });
+    } else if (b.t === "lista") {
+      tituloSecao(ws, b.titulo, E); tabelaXL(ws, ["", b.titulo, "", ""], (b.itens.length ? b.itens : ["Nada a destacar."]).map(t => ["•", t, "", ""]), E, { esq: [1] });
+    } else if (b.t === "linhas") {
+      let nome = (b.titulo || "Gráfico").replace(/[\\/?*[\]:]/g, " ").slice(0, 28), n = 2; while (usados.has(nome)) nome = nome.slice(0, 26) + " " + n++; usados.add(nome);
+      const wt = folha(wb, nome, marca, logo, spec.titulo, (spec.sub ? spec.sub + " · " : "") + b.titulo, [14, 18, 12]);
+      tabelaXL(wt, ["Data", "Série", "Valor"], b.series.flatMap(s => s.pts.map(p => [p.rot || "", s.nome, p.y]).sort((a, c) => 0)), E, { esq: [0, 1] });
     } else if (b.t === "tabela") {
       let nome = (b.titulo || "Tabela").replace(/[\\/?*[\]:]/g, " ").slice(0, 28), n = 2; while (usados.has(nome)) nome = nome.slice(0, 26) + " " + n++;
       usados.add(nome);

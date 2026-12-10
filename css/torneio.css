@@ -540,11 +540,13 @@ td.t-am{color:#b38900;font-weight:700}td.t-vm{color:#e0282e;font-weight:700}
 .avt-add input{flex:1 1 160px;min-width:0}
 .avp-eq{border-top:3px solid var(--c);padding-top:6px;margin-top:8px;display:flex;flex-direction:column;gap:5px}
 .avp-tit{font-size:.9em}
-.avp-lin{display:flex;align-items:center;gap:7px}
+.avp-lin{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .avp-lin.banco{opacity:.55}
 .avp-ini{font-size:11px;font-weight:800;min-width:20px;text-align:center;opacity:.8}
 .avp-nome{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .avp-pts{font-size:.85em;white-space:nowrap}
-.avp-bts{display:flex;gap:4px;flex:none}
+.avp-bts{display:flex;gap:4px;flex:none;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.avp-bts button.avp-x{font-size:.78em;min-width:0;padding:6px 7px}
 .avp-bts button{min-width:36px;padding:6px 8px}
-@media (max-width:420px){.avp-nome{display:none}.avt-ch{min-width:36px;padding:4px 6px}}
+@media (max-width:520px){.avp-bts{flex-basis:100%}}
+@media (max-width:420px){.avt-ch{min-width:36px;padding:4px 6px}}
