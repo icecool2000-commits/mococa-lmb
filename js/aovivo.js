@@ -9,7 +9,7 @@ import * as K from "./cards.js";
 import * as PAT from "./patrocinio.js";
 import * as SOC from "./social.js";
 import { guardarArquivo } from "./midias.js";
-import { arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { arrayUnion } from "./contingencia.js";
 
 const dataHora = ms => { if (!ms) return ""; const d = new Date(ms), p = n => String(n).padStart(2, "0"); return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes()); };
 

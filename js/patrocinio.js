@@ -10,7 +10,7 @@
 //                          cont: { [patId]: { [espaço]: { n, s, imp } } }, yt: { vid, pico, views, inicioVideo } }  (regra própria no firestore.rules)
 // base = app sem "-treino"/"-txN" (basquete-treino → basquete): o treino e o torneio do mesmo app usam os mesmos patrocinadores.
 import { getApps, getApp, initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, onSnapshot, setDoc, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, onSnapshot, setDoc, collection, query, where, getDocs } from "./contingencia.js";
 
 export const SLOTS = [
   ["placar", "Placar da live", "logo girando embaixo do placar e na faixa da transmissão"],

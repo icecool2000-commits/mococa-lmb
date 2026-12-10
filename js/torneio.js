@@ -6,7 +6,7 @@ import * as X from "./exportar.js";
 import { montarMidias, guardarArquivo } from "./midias.js";
 import * as PAT from "./patrocinio.js";
 import * as SOC from "./social.js";
-import { getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getDoc } from "./contingencia.js";
 import { montarAoVivo } from "./aovivo.js";
 import * as R from "./rodizio.js";
 import * as BQ from "./basquete.js";

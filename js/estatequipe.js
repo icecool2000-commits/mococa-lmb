@@ -4,6 +4,7 @@
 // ctx = { db, fs: { collection, onSnapshot }, esporte, fontes: [[col, rótulo]], marca, toast, render, preferir?: /regex/, torneioAtual?: () => id, X (exportar.js) }
 import * as C from "./torneio-core.js";
 import { resumo as resumoMesa } from "./basquete.js";
+import { criarPeriodo, tsDeIso } from "./periodos.js";
 
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -24,7 +25,7 @@ const MED = ["🥇", "🥈", "🥉"];
 
 // ---------- cálculo (puro) ----------
 // dados = [{ T, jogos }]; chave = nome normalizado da equipe
-export function calcular(esporte, dados, chave) {
+export function calcular(esporte, dados, chave, op = {}) {
   const BIR = esporte === "biribol";
   const S = { nome: "", torneios: 0, j: 0, v: 0, d: 0, e: 0, wo: 0, pts: 0, sv: 0, sp: 0, pf: 0, pc: 0, jp: 0, tb: 0, tbV: 0, v20: 0, d02: 0,
     maiorV: null, piorD: null, jogos: [], fases: {}, adv: {}, etapas: [], atl: {}, medalhas: [0, 0, 0], tecnico: "", capitao: "", cart: { adv: 0, amarelo: 0, vermelho: 0, demora: 0, tec: 0 },
@@ -40,11 +41,11 @@ export function calcular(esporte, dados, chave) {
     const contaEq = new Set();
     (T.etapas || []).forEach((et, ei) => {
       const js = jogos.filter(j => j.etapa === ei);
-      const meusJ = js.filter(j => (j.a === eq.id || j.b === eq.id) && j.status === "encerrado" && j.a && j.b);
+      const meusJ = js.filter(j => (j.a === eq.id || j.b === eq.id) && j.status === "encerrado" && j.a && j.b && (!op.dentro || op.dentro(j, et)));
       // colocação na etapa (pela própria classificação do torneio)
       let col = null;
       try { const c = C.colocacaoEtapa(esporte, et, js.filter(j => !(j.wo && !j.b)), (T.equipes || []).map(e => e.id), nome); col = c.ordem.find(r => r.eid === eq.id) || null; if (col) col = { ...col, completa: c.completa }; } catch (e) { col = null; }
-      const lin = { tnome: T.nome, enome: et.nome || "Etapa " + (ei + 1), data: et.data || "", j: 0, v: 0, d: 0, pf: 0, pc: 0, pts: 0, col };
+      const lin = { tnome: T.nome, enome: et.nome || "Etapa " + (ei + 1), data: et.data || (meusJ[0] && meusJ[0].data) || "", j: 0, v: 0, d: 0, pf: 0, pc: 0, pts: 0, col, cri: T.criado || 0, ei };
       meusJ.forEach(j => {
         const r = C.resultado(esporte, j), lado = j.a === eq.id ? "a" : "b", adv = lado === "a" ? j.b : j.a;
         const mp = lado === "a" ? r.pa : r.pb, op = lado === "a" ? r.pb : r.pa, ms = lado === "a" ? r.sa : r.sb, os = lado === "a" ? r.sb : r.sa;
@@ -135,11 +136,52 @@ export function spec(esporte, S, titulo) {
   ] };
 }
 
+// ---------- tendência e comparação ----------
+const CSS2 = `.eqx-per{grid-column:1/-1;margin-top:4px}.eqx-up{color:var(--ok,#2a9d55);font-weight:700}.eqx-dn{color:var(--danger,#d64545);font-weight:700}
+.eqx-svg{width:100%;height:auto;display:block}.eqx-svg text{font:600 11px system-ui,sans-serif;fill:currentColor}.eqx-svg .gr{stroke:currentColor;opacity:.15}`;
+export function tendenciaEtapas(S) {
+  const ts = e => tsDeIso(e.data || "") || 0;
+  return [...S.etapas].sort((a, b) => (ts(a) || a.cri) - (ts(b) || b.cri) || a.ei - b.ei).map(e => ({ rot: (e.data ? e.data.slice(8, 10) + "/" + e.data.slice(5, 7) + " " : "") + (/^etapa (única|unica|\d+)$/i.test(e.enome) ? e.tnome : e.enome), tnome: e.tnome,
+    ap: e.j ? e.v / e.j : 0, pos: e.col && e.col.pos ? e.col.pos : null, colTxt: e.col ? (e.col.rot && e.col.rot !== "Fase de grupos" ? e.col.rot : e.col.pos ? e.col.pos + "º" : "") : "" }));
+}
+function graficoTend(t) {
+  const NS = "http://www.w3.org/2000/svg", S2 = (tag, a, ...k) => { const e = document.createElementNS(NS, tag); for (const [x, v] of Object.entries(a || {})) e.setAttribute(x, v); k.forEach(c => e.append(c)); return e; };
+  const W = Math.max(320, Math.min(900, 70 * t.length + 60)), H = 270, L = 40, R = 14, T = 16, B = 88, cw = (W - L - R) / t.length;
+  const maxPos = Math.max(4, ...t.map(e => e.pos || 0));
+  const svg = S2("svg", { class: "eqx-svg", viewBox: `0 0 ${W} ${H}`, style: "max-width:" + W + "px", role: "img", "aria-label": "Aproveitamento e colocação por etapa" });
+  [0, .5, 1].forEach(v => { const y = T + (H - T - B) * (1 - v); svg.append(S2("line", { x1: L, x2: W - R, y1: y, y2: y, class: "gr" }), S2("text", { x: L - 6, y: y + 4, "text-anchor": "end" }, Math.round(v * 100) + "%")); });
+  const pts = [];
+  t.forEach((e, i) => { const x = L + cw * i + cw / 2, hgt = (H - T - B) * e.ap, y = H - B - hgt;
+    svg.append(S2("rect", { x: x - cw * 0.28, y, width: cw * 0.56, height: Math.max(1, hgt), rx: 4, fill: "var(--accent)", opacity: ".75" }, S2("title", {}, e.rot + ": " + Math.round(e.ap * 100) + "% · " + (e.colTxt || "-"))));
+    const lb = S2("text", { x, y: H - B + 14, "text-anchor": "end", transform: `rotate(-35 ${x} ${H - B + 14})` }, e.rot.length > 22 ? e.rot.slice(0, 21) + "…" : e.rot); svg.append(lb);
+    if (e.pos) pts.push([x, T + 6 + (H - T - B - 12) * ((e.pos - 1) / Math.max(1, maxPos - 1 || 1)), e.pos]); });
+  if (pts.length) { svg.append(S2("polyline", { points: pts.map(p => p[0] + "," + p[1]).join(" "), fill: "none", stroke: "currentColor", "stroke-width": 2, opacity: ".8" }));
+    pts.forEach(p => svg.append(S2("circle", { cx: p[0], cy: p[1], r: 5, fill: "var(--hi,#f6d20b)", stroke: "currentColor", "stroke-width": 1.5 }), S2("text", { x: p[0], y: p[1] - 9, "text-anchor": "middle" }, p[2] + "º"))); }
+  return h("div", { style: "overflow-x:auto" }, svg);
+}
+export function blocoCmp(esporte, SB, SA, fB, fA) {
+  const BIR = esporte === "biribol", pj = (S, k) => S.j ? S[k] / S.j : null, pjp = (S, k) => S.jp ? S[k] / S.jp : null;
+  const lin = [["Jogos", SB.j, SA.j, null], ["Aproveitamento (vitórias)", SB.j ? SB.v / SB.j : null, SA.j ? SA.v / SA.j : null, "%"]];
+  if (BIR && (SA.pts || SB.pts)) lin.push(["Pontos da Liga por jogo", pj(SB, "pts"), pj(SA, "pts"), "n"]);
+  if (BIR) lin.push(["Sets vencidos", SB.sv + SB.sp ? SB.sv / (SB.sv + SB.sp) : null, SA.sv + SA.sp ? SA.sv / (SA.sv + SA.sp) : null, "%"]);
+  lin.push(["Pontos feitos por jogo", pjp(SB, "pf"), pjp(SA, "pf"), "n"], ["Pontos sofridos por jogo", pjp(SB, "pc"), pjp(SA, "pc"), "n-"], ["Saldo por jogo", SB.jp ? (SB.pf - SB.pc) / SB.jp : null, SA.jp ? (SA.pf - SA.pc) / SA.jp : null, "s"],
+    ["Medalhas", SB.medalhas.reduce((a, b) => a + b, 0), SA.medalhas.reduce((a, b) => a + b, 0), null]);
+  const fmt = (v, t) => v == null ? "–" : t === "%" ? pct(v) : t === "n" || t === "n-" || t === "s" ? f1(v) : String(v);
+  const dif = (b, a, t) => { if (a == null || b == null || !SA.j || !SB.j) return "–"; if (t === "%") { const p = Math.round((a - b) * 100); return (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p) + " p.p."; }
+    const d = a - b; return t ? (d > 0 ? "+" : d < 0 ? "−" : "") + f1(Math.abs(d)) : (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d); };
+  const inv = new Set(["Pontos sofridos por jogo"]);
+  return { t: "tabela", titulo: "Comparação de períodos: antes = " + fB.rot + " · agora = " + fA.rot, cab: ["Indicador", "Antes", "Agora", "Diferença"], esq: [0],
+    linhas: lin.map(([r, b, a, t]) => [r, fmt(b, t), fmt(a, t), dif(b, a, t)]), bom: (r, v) => (String(v).startsWith("+")) !== inv.has(r) };
+}
+
 // ---------- tela ----------
 export function montarEstatEquipe(ctx) {
   const { db, esporte } = ctx, { collection, onSnapshot } = ctx.fs, BIR = esporte === "biribol";
   const st = { col: ctx.fontes[0][0], torneios: null, erro: false, selT: null, selEq: null, jogos: {}, subs: {}, unsubT: null, gerando: false };
   const render = () => ctx.render();
+  const PER = criarPeriodo({ chave: "eqx-" + esporte, aoMudar: () => render() });
+  const dentroDe = f => (j, et) => { const t = tsDeIso(j.data || et.data || ""); return f.ini === -Infinity && f.fim === Infinity ? true : t > 0 && t >= f.ini && t <= f.fim; };
+  if (!document.getElementById("eqx2-css")) document.head.append(h("style", { id: "eqx2-css", text: CSS2 }));
   function trocarFonte(col) {
     if (st.unsubT) st.unsubT(); Object.values(st.subs).forEach(u => u()); Object.assign(st, { col, torneios: null, erro: false, selT: null, jogos: {}, subs: {} });
     st.unsubT = onSnapshot(collection(db, col), s => { st.torneios = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.criado || 0) - (a.criado || 0)); render(); },
@@ -167,17 +209,30 @@ export function montarEstatEquipe(ctx) {
       h("label", { class: "t-lbl" }, "Torneio", h("select", { onchange: e => { st.selT = e.target.value; render(); } },
         h("option", { value: "todos", selected: st.selT === "todos" }, "Todos os torneios" + (reais.length && reais.length < st.torneios.length ? " (sem demonstração)" : "") + " · " + base.length),
         st.torneios.map(t => h("option", { value: t.id, selected: st.selT === t.id }, t.nome || "Torneio")))),
-      h("label", { class: "t-lbl" }, "Equipe", h("select", { onchange: e => { st.selEq = e.target.value; render(); } }, eqs.map(e => h("option", { value: e.k, selected: st.selEq === e.k }, e.nome))))));
+      h("label", { class: "t-lbl" }, "Equipe", h("select", { onchange: e => { st.selEq = e.target.value; render(); } }, eqs.map(e => h("option", { value: e.k, selected: st.selEq === e.k }, e.nome)))),
+      h("div", { class: "eqx-per" }, PER.el())));
     if (dados.length < lista.length) { w.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "Lendo os jogos… (" + dados.length + " de " + lista.length + " torneios)" }))); return w; }
     if (!st.selEq) { w.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "Nenhuma equipe cadastrada." }))); return w; }
-    const S = calcular(esporte, dados, st.selEq), R = spec(esporte, S, ctx.titulo);
-    const tNome = st.selT === "todos" ? "Todos os torneios" : (st.torneios.find(t => t.id === st.selT) || {}).nome;
+    const fA = PER.A(), fB = PER.B();
+    const S = calcular(esporte, dados, st.selEq, { dentro: dentroDe(fA) }), R = spec(esporte, S, ctx.titulo);
+    const SB = fB ? calcular(esporte, dados, st.selEq, { dentro: dentroDe(fB) }) : null;
+    const tNome = (st.selT === "todos" ? "Todos os torneios" : (st.torneios.find(t => t.id === st.selT) || {}).nome) + (isFinite(fA.ini) || isFinite(fA.fim) ? " · " + fA.rot : "");
     R.sub = S.nome + " · " + tNome;
-    w.append(botoesRelatorio(R, ctx, st));
+    const tend = tendenciaEtapas(S), Rrel = { ...R, blocos: [...R.blocos] };
+    if (tend.length >= 2) Rrel.blocos.splice(1, 0, { t: "barras", titulo: "Tendência: aproveitamento por etapa (do mais antigo ao mais recente)", itens: tend.map(e => ({ nome: e.rot, v: Math.round(e.ap * 100), txt: pct(e.ap), extra: e.colTxt })) });
+    if (SB) Rrel.blocos.splice(1, 0, blocoCmp(esporte, SB, S, fB, fA));
+    w.append(botoesRelatorio(Rrel, ctx, st));
     if (!S.j) { w.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: S.nome + " ainda não tem jogos encerrados neste filtro." }))); return w; }
     // campanha
     w.append(h("div", { class: "t-card" }, h("h3", { text: S.nome }), h("p", { class: "cap", text: tNome }),
       h("div", { class: "eqx-tiles" }, R.blocos[0].itens.map(([a, b, c]) => h("div", { class: "eqx-tile" }, h("span", { text: a }), h("b", { text: b }), c && h("small", { text: c }))))));
+    // comparação entre períodos
+    if (fB) { const B = blocoCmp(esporte, SB, S, fB, fA);
+      w.append(h("div", { class: "t-card" }, h("h3", { text: "⇄ Comparação de períodos" }), h("p", { class: "cap", text: "Antes = " + fB.rot + " · Agora = " + fA.rot }),
+        h("div", { class: "eqx-tab" }, h("table", { class: "t-tab t-tab-lg" }, h("thead", null, h("tr", null, B.cab.map((c, i) => h("th", { class: i ? null : "l", text: c })))),
+          h("tbody", null, B.linhas.map(l => h("tr", null, l.map((v, i) => h("td", { class: i === 0 ? "l" : i === 3 && /^[+−-]/.test(String(v)) ? (B.bom(l[0], v) ? "eqx-up" : "eqx-dn") : null, text: v }))))))))); }
+    // tendência por etapa
+    if (tend.length >= 2) w.append(h("div", { class: "t-card" }, h("h3", { text: "📈 Tendência por etapa" }), h("p", { class: "cap", text: "Do mais antigo ao mais recente. Barras = aproveitamento (vitórias / jogos); linha = colocação (1º no alto)." }), graficoTend(tend)));
     // forma
     w.append(h("div", { class: "t-card" }, h("h3", { text: "Últimos jogos" }), h("p", { class: "cap", text: "Do mais antigo ao mais recente · maior sequência: " + S.maiorSeqV + " vitórias e " + S.maiorSeqD + " derrotas" }),
       h("div", { class: "eqx-forma" }, S.jogos.slice(-15).map(g => h("span", { class: g.emp ? "e" : g.venceu ? "v" : "d", title: (g.venceu ? "Vitória " : g.emp ? "Empate " : "Derrota ") + g.placar + " x " + g.adv, text: g.emp ? "E" : g.venceu ? "V" : "D" })))));

@@ -91,15 +91,23 @@ try{ BiribolAnim.abertura({ video:"anim/abertura.mp4?v=3", poster:"anim/abertura
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./js/contingencia.js";
 import { firebaseConfig, ADMIN_EMAILS } from "./config.js";
 import { montarApp } from "./js/app.js";
+import { montarSeguranca } from "./js/seguranca.js";
 import { DOMINIO, entrarEditor, trocarSenha, criarEditor, ouvirEditores, ouvirSouEditor, removerEditor, usuarioDe, mudarPapel, nomePapel } from "./js/acesso.js";
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app);
 let db; try { db = initializeFirestore(app, { localCache: persistentLocalCache() }); } catch (e) { db = initializeFirestore(app, {}); }
 const $ = id => document.getElementById(id);
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("on"),3200); }
+// Backup, restauração, monitor e caixa de saída (seguranca.js + contingencia.js)
+const SEG = montarSeguranca({ db, app:"mococa", nome:"Mococa na Liga", cor:"#1a679f", toast:m=>toast(m), botaoEm: document.querySelector("footer"),
+  papel: () => isAdmin ? "org" : isGestor ? "gestor" : isEditor ? "editor" : null, autor: () => user && user.email || "",
+  colecoes: [ { col:"mococa_atletas", rotulo:"Elenco", restaura:"editor" },
+              { col:"mococa_etapas", rotulo:"Etapas da Liga", sub:["confirmacoes"], restaura:"editor" },
+              { col:"mococa_torneios", rotulo:"Torneios", sub:["jogos"], restaura:"editor" } ],
+  aoVivo: ["mococa"] });
 
 let user=null, isAdmin=false, isGestor=false, isEditor=false, pararEditor=null, pararLista=null;
 const painel = montarApp({ db, fs:{ collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp }, toast,
@@ -135,6 +143,7 @@ function atualizar(){
   if ($("ed-papel-l")) $("ed-papel-l").hidden = !isAdmin;
   if (!(isAdmin||isGestor)){ $("ed-painel").hidden = true; if (pararLista){ pararLista(); pararLista=null; } }
   painel.atualizarPermissao();
+  SEG.atualizar();
 }
 $("btn-editor").onclick=()=>{ $("acesso").hidden=false; $("form-senha").hidden=true; $("form-editor").hidden=false; $("lg-usuario").focus(); };
 $("lg-cancelar").onclick=fecharAcesso; $("nv-cancelar").onclick=fecharAcesso;
