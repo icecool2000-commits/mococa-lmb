@@ -202,7 +202,7 @@ export function montarTorneio(ctx) {
         h("input", { id: "tn-l" + i, placeholder: "Local", value: "AEM", "aria-label": "Local da etapa " + (i + 1) }),
         h("div", { class: "t-linha" }, h("input", { id: "tn-d" + i, type: "date", "aria-label": "Data da etapa " + (i + 1) }), h("input", { id: "tn-h" + i, type: "time", value: BIR ? "19:00" : "10:00", "aria-label": "Horário da etapa " + (i + 1) })))); };
     const dica = h("p", { class: "cap" });
-    f.append(
+    f.append(...[
       h("h3", { text: "Novo torneio" }),
       h("label", { class: "t-lbl" }, "Nome do torneio", h("input", { id: "tn-nome", maxlength: 60, placeholder: BIR ? "Ex.: Copa Biribol Mococa 2026" : "Ex.: Copa Família Basquete 2026" })),
       h("div", { class: "t-linha" },
@@ -212,7 +212,7 @@ export function montarTorneio(ctx) {
       !BIR && chipsMin("tn-mq", 10),
       dica, h("p", { class: "t-sub", text: "Nomes das equipes" }), casa() ? h("p", { class: "cap", text: "A equipe \"" + casa().nome + "\" já entra com os atletas do elenco (nome e número)." }) : null, campoEq,
       h("p", { class: "t-sub", text: "Etapas: local, data e horário" }), campoEt,
-      h("div", { class: "t-linha" }, h("button", { type: "submit" }, "Criar torneio"), h("button", { type: "button", class: "ghost", onclick: () => { formNovo = false; render(); } }, "Cancelar")));
+      h("div", { class: "t-linha" }, h("button", { type: "submit" }, "Criar torneio"), h("button", { type: "button", class: "ghost", onclick: () => { formNovo = false; render(); } }, "Cancelar"))].filter(x => x != null && x !== false)); // append nativo escreveria "false"/"null"
     setTimeout(() => { desenharEq(); desenharEt(); }, 0);
     return f;
   }
