@@ -42,6 +42,12 @@ async function logoDataUrl(url, fundo) {
   } catch (e) { return null; }
 }
 
+// patrocinadores do espaço "pdf" (patrocinio.js), convertidos para PNG; vão no cabeçalho dos PDFs
+async function patLogos() {
+  try { const P = await import("./patrocinio.js"), l = P.paraPDF().slice(0, 4); return (await Promise.all(l.map(async p => { const x = await logoDataUrl(p.logo, "#ffffff"); return x ? { ...x, nome: p.nome } : null; }))).filter(Boolean); }
+  catch (e) { return []; }
+}
+
 /* ======================= DADOS ======================= */
 export function montarDados(T, jogos, esporte) {
   const BIR = esporte === "biribol";
@@ -224,11 +230,20 @@ function cabecalho(doc, logo, titulo, linha2) {
   const m = doc.__marca, W = doc.internal.pageSize.getWidth();
   doc.setFillColor(m.escura); doc.rect(0, 0, W, 26, "F");
   doc.setFillColor(m.destaque); doc.rect(0, 26, W, 1.6, "F");
-  let x = 10;
+  let x = 10, dir = W - 10;
   if (logo) { const h = 20, w = Math.min(34, h * logo.w / logo.h); doc.addImage(logo.url, "PNG", x, 3, w, h, "logo"); x += w + 5; }
+  // patrocinadores à direita, em caixinhas brancas
+  const pats = doc.__pat || [];
+  if (pats.length) {
+    doc.setFontSize(6); doc.setFont("helvetica", "bold"); doc.setTextColor("#ffffff");
+    const hh = 15, ws = pats.map(p => Math.max(12, Math.min(30, hh * 0.86 * p.w / p.h) + 3)), tot = ws.reduce((a, b) => a + b, 0) + (pats.length - 1) * 2;
+    let px = W - 10 - tot; doc.text(pats.length > 1 ? "PATROCINADORES" : "PATROCÍNIO", px, 6.2);
+    pats.forEach((p, i) => { const w = ws[i]; doc.setFillColor("#ffffff"); doc.roundedRect(px, 8, w, hh, 1.5, 1.5, "F"); const iw = Math.min(w - 3, hh * 0.86 * p.w / p.h), ih = iw * p.h / p.w; doc.addImage(p.url, "PNG", px + (w - iw) / 2, 8 + (hh - ih) / 2, iw, ih, "pat" + i); px += w + 2; });
+    dir = W - 14 - tot;
+  }
   doc.setTextColor("#ffffff"); doc.setFont("helvetica", "bold"); doc.setFontSize(15);
-  doc.text(titulo, x, 12, { maxWidth: W - x - 10 });
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.text(linha2 || "", x, 19.5, { maxWidth: W - x - 10 });
+  doc.text(titulo, x, 12, { maxWidth: dir - x });
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.text(linha2 || "", x, 19.5, { maxWidth: dir - x });
   doc.setTextColor("#1a1a1a");
   return 36;
 }
@@ -446,7 +461,7 @@ const cabJogos = BIR => BIR ? ["Jogo", "Grupo", "Rod.", "Equipe A", "Set 1", "Se
 
 export async function tabelaPDF(T, jogos, esporte, marca) {
   const jsPDF = await libPDF(), D = montarDados(T, jogos, esporte), logo = await logoDataUrl(marca.logo, marca.fundoLogo);
-  const doc = pdfBase(jsPDF, marca, D, "Tabela de jogos");
+  const doc = pdfBase(jsPDF, marca, D, "Tabela de jogos"); doc.__pat = await patLogos();
   let primeira = true;
   D.etapas.forEach(et => {
     if (!primeira) doc.addPage("a4", "portrait"); primeira = false;
@@ -506,7 +521,7 @@ export async function tabelaPDF(T, jogos, esporte, marca) {
 
 export async function relatorioPDF(T, jogos, esporte, marca) {
   const jsPDF = await libPDF(), D = montarDados(T, jogos, esporte), logo = await logoDataUrl(marca.logo, marca.fundoLogo);
-  const doc = pdfBase(jsPDF, marca, D, "Relatório do torneio"), m = marca;
+  const doc = pdfBase(jsPDF, marca, D, "Relatório do torneio"), m = marca; doc.__pat = await patLogos();
   // capa
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   doc.setFillColor(m.escura); doc.rect(0, 0, W, H, "F");
@@ -516,6 +531,13 @@ export async function relatorioPDF(T, jogos, esporte, marca) {
   doc.setFontSize(13); doc.setFont("helvetica", "normal"); doc.text("Relatório completo de jogos e estatísticas", W / 2, 168, { align: "center" });
   doc.setFontSize(10); D.etapas.forEach((et, i) => doc.text([et.nome, et.local, fmtData(et.data), et.hora].filter(Boolean).join(" · ") + (et.campea ? "  —  " + (et.podios[0] && et.podios[0].serie != null ? "Ouro" : "Campeã") + ": " + et.campea : ""), W / 2, H * 0.62 + 20 + i * 7, { align: "center" }));
   doc.setFontSize(9); doc.text(m.titulo + " · gerado em " + hoje(), W / 2, H - 14, { align: "center" });
+  // capa: patrocinadores
+  if ((doc.__pat || []).length) {
+    const ps = doc.__pat, bw = 42, bh = 24, tot = ps.length * bw + (ps.length - 1) * 6; let px = (W - tot) / 2, py = Math.min(H - 44, Math.max(H * 0.62 + 34 + D.etapas.length * 7, H - 52));
+    doc.setFontSize(9); doc.setFont("helvetica", "bold"); doc.setTextColor("#ffffff"); doc.text(ps.length > 1 ? "PATROCINADORES" : "PATROCÍNIO", W / 2, py - 5, { align: "center" });
+    ps.forEach((p, i) => { doc.setFillColor("#ffffff"); doc.roundedRect(px, py, bw, bh, 2, 2, "F"); const k = Math.min((bw - 6) / p.w, (bh - 5) / p.h), iw = p.w * k, ih = p.h * k; doc.addImage(p.url, "PNG", px + (bw - iw) / 2, py + (bh - ih) / 2, iw, ih, "pat" + i); px += bw + 6; });
+    doc.setFont("helvetica", "normal");
+  }
   // resumo
   doc.addPage(); let y = cabecalho(doc, logo, T.nome, "Resumo");
   y = secao(doc, y, "Números gerais", logo); y = quadros(doc, y, D.numeros, logo);
@@ -839,7 +861,7 @@ const nomeSumula = (T, j, D, ext) => arquivo(T, "sumula-" + (D.lados[0].nome + "
 export async function sumulaPDF(T, j, esporte, marca) {
   const jsPDF = await libPDF(), logo = await logoDataUrl(marca.logo, marca.fundoLogo), D = dadosSumula(T, j, esporte);
   const esc = await Promise.all(D.escudos.map(u => u ? logoDataUrl(u, "#ffffff") : null));
-  const doc = pdfBase(jsPDF, marca, { T }, "Súmula"), m = marca, W = doc.internal.pageSize.getWidth();
+  const doc = pdfBase(jsPDF, marca, { T }, "Súmula"), m = marca, W = doc.internal.pageSize.getWidth(); doc.__pat = await patLogos();
   let y = cabecalho(doc, logo, "Súmula da partida", D.info);
   doc.setFontSize(9.5); doc.setTextColor("#555"); doc.text(D.quando, 10, y - 3); doc.setTextColor("#1a1a1a");
   if (D.arbitros) { doc.setFontSize(9.5); doc.setFont("helvetica", "bold"); doc.setTextColor("#333"); doc.text("Arbitragem – " + D.arbitros, 10, y + 1.5); doc.setFont("helvetica", "normal"); doc.setTextColor("#1a1a1a"); y += 6; }
@@ -934,7 +956,7 @@ export async function estatPDF(specIn, marca) {
     : { ...b, linhas: b.linhas.map(l => l.map(txtPDF)) }) };
   spec.blocos.forEach(b => { if (b.titulo) b.titulo = txtPDF(b.titulo); if (b.cap) b.cap = txtPDF(b.cap); });
   const largo = spec.blocos.some(b => b.t === "tabela" && b.cab.length > 9);
-  const doc = pdfBase(jsPDF, marca, { T: { nome: spec.titulo } }, spec.sub || "Estatísticas", largo ? "landscape" : "portrait");
+  const doc = pdfBase(jsPDF, marca, { T: { nome: spec.titulo } }, spec.sub || "Estatísticas", largo ? "landscape" : "portrait"); doc.__pat = await patLogos();
   let y = cabecalho(doc, logo, spec.titulo, spec.sub || "");
   spec.blocos.forEach(b => {
     if (b.t === "quadros" && b.itens.length) { if (b.titulo) y = secao(doc, y, b.titulo, logo); y = quadros(doc, y, b.itens.map(([a, v, c]) => [a, v == null ? "–" : v, c || ""]), logo); }

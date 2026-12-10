@@ -68,6 +68,16 @@ body.mesa .bx{display:flex}
 .bx .to{display:flex;gap:3px}.bx .to i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.25)}.bx .to i.on{background:var(--destaque)}
 .rel{font-family:Anton,Impact,sans-serif;font-size:17px;letter-spacing:.04em;margin-left:8px}
 .rel24{display:inline-block;min-width:26px;text-align:center;margin-left:6px;padding:0 5px;border-radius:4px;background:#111;color:#ff9a3d;font-family:Anton,Impact,sans-serif}
+/* patrocínio: logo da vez embaixo do placar (gira sozinho; mesmo logo em todas as telas no mesmo segundo) */
+#pat{display:none;align-items:center;gap:10px;height:54px;padding:5px 16px 5px 8px;border-radius:0 0 12px 12px;background:#fff;box-shadow:0 6px 14px rgba(0,0,0,.35);margin-top:-10px;margin-left:84px;max-width:520px;box-sizing:border-box}
+#pat.on{display:flex}
+#pat .pr{font-weight:800;font-size:9px;line-height:1.1;letter-spacing:.12em;text-transform:uppercase;color:#888;text-align:right;width:58px;padding-right:8px;border-right:1px solid #ddd}
+#pat img{height:42px;max-width:170px;object-fit:contain;display:block}
+#pat b{font-weight:800;font-size:15px;color:#1a1a1a;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+#pat.troca{animation:pattroca .6s ease}
+@keyframes pattroca{0%{opacity:0;transform:translateY(-10px)}100%{opacity:1;transform:none}}
+body.compacto #pat{margin-left:0}
+body.so-rz #pat,body.so-card #pat{display:none!important}
 </style>
 </head>
 <body>
@@ -75,16 +85,19 @@ body.mesa .bx{display:flex}
   <div class="lin" id="la"><img class="esc" id="ea" alt=""><span class="nome" id="na"></span><span class="bx" id="xa"></span><span class="sets" id="sa"></span><span class="pts" id="pa"></span></div>
   <div class="lin" id="lb"><img class="esc" id="eb" alt=""><span class="nome" id="nb"></span><span class="bx" id="xb"></span><span class="sets" id="sb"></span><span class="pts" id="pb"></span></div>
 </div></div><div class="tag" id="tag"></div></div>
+<div id="pat"><span class="pr" id="patrot">Patro&shy;cínio</span><img id="patimg" alt=""><b id="patnome"></b></div>
 <div id="rz"></div>
 <div id="faixa"><div class="logo"><img id="logo2" alt=""></div><div class="txt"><small id="f1"></small><b id="f2"></b></div></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, onSnapshot, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { firebaseConfig } from "./config.js";
 let core; try { core = await import("./torneio-core.js"); } catch (e) { core = await import("./js/torneio-core.js"); }
 let av; try { av = await import("./aovivo.js"); } catch (e) { av = await import("./js/aovivo.js"); }
 let R; try { R = await import("./rodizio.js"); } catch (e) { R = await import("./js/rodizio.js"); }
 let BQ; try { BQ = await import("./basquete.js"); } catch (e) { BQ = await import("./js/basquete.js"); }
+let PAT = null; try { PAT = await import("./patrocinio.js?v=" + "20261210a"); } catch (e) { try { PAT = await import("./js/patrocinio.js?v=" + "20261210a"); } catch (e2) { console.error(e2); } }
 // cards de jogadores: &so=card (só os cards, fonte separada em tela cheia) ou &card=1 (junto com o placar)
 const qs = new URLSearchParams(location.search), COM_CARD = qs.get("so") === "card" || qs.get("card") === "1";
 // ?v= no import: o navegador do PRISM guarda arquivos em cache por muito tempo; mudou cards.js, suba VER_CARDS
@@ -100,7 +113,14 @@ const SO_RZ = q.get("so") === "rodizio" || q.get("so") === "quadra", COM_RZ = SO
 if (SO_RZ) document.body.classList.add("so-rz");
 if (!SO_RZ && (q.get("quadrapos") === "dir" || q.get("quadrapos") === "dir-baixo")) document.body.classList.add("rz-" + q.get("quadrapos"));
 if (q.get("largura")) document.documentElement.style.setProperty("--rzw", parseInt(q.get("largura"), 10) + "px");
-const db = getFirestore(initializeApp(firebaseConfig));
+const fbApp = initializeApp(firebaseConfig), db = getFirestore(fbApp);
+// patrocinadores (ao_vivo/pat_{app sem -treino}) e contagem de exibições (patrocinio_exib) com login anônimo
+let meuUid = null, patRev = 0, contador = null;
+if (PAT) {
+  PAT.iniciar(APP, db); PAT.aoMudar(() => { patRev++; pintarPat(true); });
+  try { const au = getAuth(fbApp); onAuthStateChanged(au, u => { meuUid = u ? u.uid : null; if (!u) signInAnonymously(au).catch(e => console.error(e)); }); } catch (e) { console.error(e); }
+  contador = PAT.criarContador({ db, uid: () => meuUid, app: DOC, base: PAT.baseDe(APP) });
+}
 let palcoCard = null, cardEl = null, cardVer = null, cardRev = null;
 if (COM_CARD && K) { K.instalarEstilo(); document.body.classList.add("com-card"); if (q.get("so") === "card") document.body.classList.add("so-card");
   const box = document.createElement("div"); box.id = "cards"; document.body.append(box); palcoCard = K.palco(box); }
@@ -109,8 +129,9 @@ if (COM_CARD && K) { K.instalarEstilo(); document.body.classList.add("com-card")
 function pintarCard() {
   if (!palcoCard) return;
   const man = E && E.card, manVivo = !!(man && man.on && ((man.p || []).length || man.modelo === "eq") && (!man.dur || Date.now() < (man.em || 0) + man.dur * 1000));
-  const ca = rodarAuto(), c = manVivo ? (man.modelo === "eq" ? eqManual(man) : man) : ca, vivo = manVivo || !!ca;
-  if (!vivo) { if (cardEl) { const e = cardEl; cardEl = null; cardVer = null; K.sair(e); } return; }
+  const ca = rodarAuto(), c = decorar(manVivo ? (man.modelo === "eq" ? eqManual(man) : man) : ca), vivo = manVivo || !!ca;
+  if (!vivo) { if (cardEl) { const e = cardEl; cardEl = null; cardVer = null; cardAtual = null; K.sair(e); } return; }
+  cardAtual = c;
   const st = (c.p || []).map(p => p && J && K.temStats(J, p.pid) ? K.statsJogo(J, p.pid) : null);
   if (cardEl && cardVer === c.ver) {
     if (cardRev !== c.rev) { const novo = K.desenhar(c, st); novo.classList.add("nc-sem-anim"); cardEl.replaceWith(novo); cardEl = novo; cardRev = c.rev; }
@@ -121,6 +142,57 @@ function pintarCard() {
   if (velho) K.sair(velho);
   palcoCard.append(cardEl); K.entrar(cardEl);
 }
+
+/* ---------- patrocínio nos cards: tarja (pat), "oferecido por" (of) e card de oferecimento (pats) ---------- */
+let cardAtual = null;
+const ROT_OF = /melhor|pontuador|cestinha|craque/i;
+function decorar(c) {
+  if (!c || !PAT) return c;
+  const em = c.em || 0, vez = slot => { const v = PAT.daVez(slot, em || Date.now(), 3600); return v ? PAT.resumo(v.p) : null; }; // fixo durante o card
+  const o = { ...c, rev: String(c.rev) + ":pat" + patRev };
+  if (c.modelo === "pat") o.pats = c.pats || PAT.ativos("abertura").sort((a, b) => (+b.peso || 1) - (+a.peso || 1)).map(PAT.resumo);
+  else if (c.modelo === "lt") o.pat = vez("tarja");
+  else if (c.modelo === "eq") o.of = vez("abertura");
+  else if (ROT_OF.test(c.rot || "")) o.of = vez("oferecido");
+  return o;
+}
+// logo da vez embaixo do placar
+let patK = null;
+function pintarPat(forcar) {
+  const box = $("pat"); if (!box) return;
+  const vis = PAT && E && E.aoVivo && ($("bug").classList.contains("on") || $("faixa").classList.contains("on"));
+  const v = vis ? PAT.daVez("placar") : null;
+  if (!v) { box.classList.remove("on"); patK = null; return; }
+  const k = v.p.id + ":" + v.k;
+  if (k === patK && !forcar) return;
+  const novo = patK !== null && k !== patK; patK = k;
+  if ($("patimg").getAttribute("src") !== v.p.logo) $("patimg").src = v.p.logo;
+  $("patnome").textContent = v.p.nome || ""; $("patnome").style.display = v.p.nome && (v.p.nome.length <= 22) ? "" : "none";
+  box.classList.add("on"); if (novo) { box.classList.remove("troca"); void box.offsetWidth; box.classList.add("troca"); }
+}
+// a cada segundo: o que está na tela entra na contagem de exibições
+setInterval(() => {
+  pintarPat();
+  if (!contador) return;
+  const it = [];
+  if (patK && $("pat").classList.contains("on")) { const [id, k] = patK.split(":"); it.push({ slot: "placar", id, k }); }
+  const c = cardEl && cardAtual;
+  if (c) {
+    if (c.pat && c.pat.id) it.push({ slot: "tarja", id: c.pat.id, k: c.ver });
+    if (c.of && c.of.id) it.push({ slot: c.modelo === "eq" ? "abertura" : "oferecido", id: c.of.id, k: c.ver });
+    (c.pats || []).forEach(p => p && p.id && it.push({ slot: "abertura", id: p.id, k: c.ver }));
+  }
+  contador.tick(E, it);
+}, 1000);
+// espectadores do YouTube (só com a chave da API cadastrada no painel de patrocínio): a cada 2 minutos
+let ytVid = null, ytTr = null;
+setInterval(async () => {
+  if (!PAT || !contador || !E || !E.aoVivo) return;
+  const key = PAT.dados().yt && PAT.dados().yt.key; if (!key) return;
+  if (ytTr !== E.inicio) { ytTr = E.inicio; ytVid = null; }
+  const vid = E.videoId || E.videoIdAuto || ytVid, info = await PAT.lerYouTube(key, vid, vid ? null : (E.canalId || null));
+  if (info) { ytVid = info.vid || ytVid; contador.espectadores(info); }
+}, 120000);
 
 /* ---------- cards automáticos: este overlay decide sozinho o que mostrar (regras em cards.js → criarAuto) ---------- */
 const motor = K ? K.criarAuto() : null, fotosA = {}, unsubF = {}, coresC = {};
@@ -190,11 +262,12 @@ function rodarAuto() {
   torneioCards();
   const ch = chaveAuto();
   if (ch && fotosPedidas !== ch) { fotosPedidas = ch; idsDoJogo().forEach(pedirFotoA); }
-  const it = motor.passo({ J, chave: ch, agora: Date.now(), cfg, lado: id => (infoAtl(id) || {}).lado, capitaes: capitaes(), destaques: ch ? destaques() : null, ids: idsDoJogo() });
+  const it = motor.passo({ J, chave: ch, agora: Date.now(), cfg, lado: id => (infoAtl(id) || {}).lado, capitaes: capitaes(), destaques: ch ? destaques() : null, ids: idsDoJogo(), pats: !!(PAT && PAT.ativos("abertura").length) });
   if (!it) { autoItem = autoCard = null; return null; }
   const rev = "auto" + it.id + ":" + fotosRev;
   if (autoItem === it && autoCard && autoCard.rev === rev) return autoCard;
   autoItem = it;
+  if (it.modelo === "pat") { autoCard = { on: true, modelo: "pat", estilo: cfg.estilo || "tv", transp: cfg.transp || 0, rot: it.rot, st: [], dur: 0, ver: "auto" + it.id, rev, em: it.em, p: [], sub: E.torneioNome || (Tc && Tc.nome) || "" }; return autoCard; }
   if (it.modelo === "eq") { const t = timesCard(it.eq); autoCard = t ? { on: true, modelo: "eq", estilo: cfg.estilo || "tv", transp: cfg.transp || 0, rot: it.rot, st: [], dur: 0, ver: "auto" + it.id, rev, em: it.em, p: [], t } : null; return autoCard; }
   const jg = jogosComAtual();
   const p = it.pids.map(pid => { const x = infoAtl(pid); if (!x) return null; pedirFotoA(pid); const f = fotosA[pid] || {}, c = coresLado(x.lado);

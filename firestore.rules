@@ -236,6 +236,16 @@ service cloud.firestore {
       }
     }
 
+    // ===== PATROCÍNIO: exibições contadas pelo placar da live (placar.html, login anônimo) =====
+    // cada overlay grava só o próprio documento (uid); organizador/editores leem o relatório e podem apagar
+    match /patrocinio_exib/{id} {
+      allow read, delete: if podeTorneio();
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['base', 'app', 'uid', 'tr', 'titulo', 'nomeTx', 'ini', 'ult', 'cont', 'yt']);
+      allow update: if request.auth != null && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['base', 'app', 'uid', 'tr', 'titulo', 'nomeTx', 'ini', 'ult', 'cont', 'yt']);
+    }
+
     // ===== MOCOCA NA LIGA (app do time) =====
     match /mococa_torneios/{t} {
       allow read: if true;

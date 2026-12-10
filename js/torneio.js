@@ -3,7 +3,10 @@
 import * as C from "./torneio-core.js";
 import { gerarDemo } from "./torneio-demo.js";
 import * as X from "./exportar.js";
-import { montarMidias } from "./midias.js";
+import { montarMidias, guardarArquivo } from "./midias.js";
+import * as PAT from "./patrocinio.js";
+import * as SOC from "./social.js";
+import { getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { montarAoVivo } from "./aovivo.js";
 import * as R from "./rodizio.js";
 import * as BQ from "./basquete.js";
@@ -72,8 +75,9 @@ export function montarTorneio(ctx) {
   }, 0);
   // aba Ao vivo (YouTube + placar da súmula + Instagram), se o app configurar ctx.aoVivo = { app, canal:{ id, handle }, instagram }
   let AV = null;
+  PAT.iniciar((ctx.aoVivo && ctx.aoVivo.app) || (ctx.midias && ctx.midias.app) || col.replace(/_torneios$/, ""), db);
   if (ctx.aoVivo) setTimeout(() => {
-    AV = montarAoVivo({ db, fs: ctx.fs, h, toast, esporte, col, app: ctx.aoVivo.app, canal: ctx.aoVivo.canal, canalDe: ctx.aoVivo.canalDe, instagram: ctx.aoVivo.instagram, marca: ctx.marca, autor: ctx.autor,
+    AV = montarAoVivo({ db, fs: ctx.fs, h, toast, esporte, col, app: ctx.aoVivo.app, canal: ctx.aoVivo.canal, canalDe: ctx.aoVivo.canalDe, instagram: ctx.aoVivo.instagram, marca: ctx.marca, autor: ctx.autor, midiasApp: ctx.midias ? ctx.midias.app : null,
       podeEditar: () => podeEditar(), perguntar: (m, f, r) => perguntar(m, f, r), torneio: () => T, jogos: () => jogos, torneioId: () => T && T.id,
       abrirSumula: jid => { if (jogos.find(j => j.id === jid)) abrirSumula(jid); }, mudouVivo: () => render() });
     render();
@@ -152,6 +156,7 @@ export function montarTorneio(ctx) {
     root.append(h("div", { class: "t-abas" + (abas.length > 5 ? " t-abas6" : ""), role: "tablist" }, abas.map(([k, t]) =>
       h("button", { type: "button", role: "tab", class: k === "aovivo" && vivo ? "t-aba-vivo" : null, "aria-selected": String(aba === k), onclick: () => { aba = k; ls.set("aba", k); render(); } }, t))));
     const corpo = { geral: telaGeral, equipes: telaEquipes, chaves: telaChaves, stats: telaStats, equipe: EQ ? EQ.tela : null, midias: MID ? MID.tela : null, aovivo: AV ? AV.tela : null }[aba] || telaGeral;
+    if (aba !== "aovivo") root.append(PAT.faixaApp("torneio")); // patrocinadores da liga/app (espaço "app")
     root.append(corpo());
     if (sumulaJid) root.append(telaSumula());
     document.body.style.overflow = sumulaJid ? "hidden" : "";
@@ -1126,6 +1131,8 @@ export function montarTorneio(ctx) {
   function salvarSumula(imediato) {
     const j = sumulaLocal; clearTimeout(salvarTimer);
     const antes = jogos.find(x => x.id === j.id), comecou = j.status === "andamento" && (!antes || antes.status !== "andamento");
+    const acabou = j.status === "encerrado" && (!antes || antes.status !== "encerrado");
+    if (acabou) { const cp = JSON.parse(JSON.stringify(j)); setTimeout(() => artesAutomaticas(cp), 2500); }
     const enviar = () => { salvarTimer = null; const { id, ...d } = j; setDoc(jogoRef(id), d).then(() => propagar(j)).catch(e => { console.error(e); toast("Não deu para salvar o placar."); }); };
     if (comecou && AV && AV.jogoComecou) AV.jogoComecou(T, j, true);
     if (imediato) enviar(); else salvarTimer = setTimeout(enviar, 500);
@@ -1172,6 +1179,11 @@ export function montarTorneio(ctx) {
       irPeriodo: (n, criar) => { if (criar && !j.periodos.some(p => p.n === n)) j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; } }));
     if (fim && !j.wo) painel.append(h("div", { class: "t-linha t-sum-exp" }, h("span", { class: "cap", text: "Gerar súmula:" }),
       h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "pdf") }, "PDF"), h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "xlsx") }, "Excel")));
+    // ⭐ lance bom (melhores momentos da live) e artes para as redes no fim do jogo
+    if (ed && !fim && j.status === "andamento") painel.append(h("div", { class: "t-linha t-lance" },
+      h("button", { type: "button", class: "lance-bom", onclick: () => marcarLanceBom(j) }, "⭐ Lance bom"),
+      h("small", { class: "cap", text: (j.lances || []).length ? (j.lances || []).length + " marcado(s) · vão para os melhores momentos da live" : "Toque logo depois de uma jogada bonita: ela vai para os melhores momentos da live." })));
+    if (fim && !j.wo && j.a && j.b) painel.append(painelArtesJogo(j, ed));
     BIR ? sumulaBiribol(painel, j, ed, fim) : sumulaBasquete(painel, j, ed, fim);
     // atletas
     painel.append(h("div", { class: "chips t-lados" }, ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(ladoSel === l), onclick: () => { ladoSel = l; render(); } }, eqTag(j[l])))));
@@ -1209,6 +1221,40 @@ export function montarTorneio(ctx) {
       fim ? h("button", { type: "button", class: "ghost", onclick: () => { j.status = "andamento"; j.venc = null; salvarSumula(true); } }, "Reabrir jogo")
         : !BIR && h("button", { type: "button", onclick: () => encerrarBasquete(j) }, "Encerrar jogo")));
     return h("div", { class: "t-modal t-modal-sum" }, painel);
+  }
+
+  /* ---------- ⭐ lance bom e artes para as redes ---------- */
+  async function marcarLanceBom(j) {
+    const r = res(j), pl = BIR ? r.sa + " x " + r.sb + " (" + ((j.sets || []).slice(-1)[0] || { a: 0, b: 0 }).a + "-" + ((j.sets || []).slice(-1)[0] || { a: 0, b: 0 }).b + ")" : r.pa + " x " + r.pb;
+    const l = { em: Date.now(), por: ctx.autor ? ctx.autor() || null : null, txt: eqNome(j.a) + " " + pl + " " + eqNome(j.b), jogo: j.id };
+    j.lances = [...(j.lances || []), l]; salvarSumula(true);
+    const n = AV && AV.marcarLance ? await AV.marcarLance(j, l) : 0;
+    toast("⭐ Lance marcado" + (n ? " na live." : ". (Nenhuma transmissão no ar com este jogo: fica guardado na súmula.)"));
+  }
+  const fotoArte = async aid => { try { const K = await import("./cards.js"), s = await getDoc(doc(db, "ao_vivo", K.fotoDoc(aid))); return s.exists() ? s.data().foto || null : null; } catch (e) { return null; } };
+  const dadosArtes = j => ({ T: { ...T }, jogos: jogos.map(x => x.id === j.id ? j : x), j, esporte, marca: marcaT() || ctx.marca || {}, fotoDe: fotoArte, pats: PAT.paraArtes(), hashtags: ctx.midias ? ctx.midias.hashtags || "" : "" });
+  async function guardarArtes(j, artes) {
+    if (!ctx.midias) throw new Error("sem Mídias");
+    for (const a of artes) await guardarArquivo({ db, fs: ctx.fs, app: ctx.midias.app, file: new File([a.blob], a.tipo + ".jpg", { type: "image/jpeg" }), titulo: a.titulo, torneio: { id: T.id, nome: T.nome }, autor: ctx.autor ? ctx.autor() : null, extra: { auto: "artes", jogo: j.id, arte: a.tipo, legenda: a.legenda || "" } });
+  }
+  function painelArtesJogo(j, ed) {
+    const r = res(j), chave = j.id + ":" + (BIR ? r.sa + "-" + r.sb : r.pa + "-" + r.pb);
+    const el = SOC.painelArtes({ chave, toast, dados: () => dadosArtes(j), guardar: ed && ctx.midias ? artes => guardarArtes(j, artes) : null });
+    if (ed && ctx.midias) el.append(h("label", { class: "t-chk soc-auto" }, h("input", { type: "checkbox", checked: T.artesAuto !== false, onchange: e => setDoc(ref(), { artesAuto: e.target.checked }, { merge: true }).catch(er => { console.error(er); toast("Não deu para salvar."); }) }),
+      " Ao fim de cada jogo, gerar as artes sozinho e guardar na aba Mídias"));
+    return el;
+  }
+  // fim de jogo: o aparelho de quem encerrou gera as artes e guarda em Mídias (uma vez por placar final)
+  async function artesAutomaticas(j) {
+    if (!ctx.midias || T.artesAuto === false || !podeEditar() || j.wo) return;
+    const r = res(j), pl = BIR ? r.sa + "-" + r.sb : r.pa + "-" + r.pb;
+    if (j.artes && j.artes.placar === pl) return;
+    try {
+      const artes = await SOC.gerarArtes(dadosArtes(j)); if (!artes.length) return;
+      await setDoc(jogoRef(j.id), { artes: { em: Date.now(), placar: pl, n: artes.length } }, { merge: true });
+      if (sumulaLocal && sumulaLocal.id === j.id) sumulaLocal.artes = { em: Date.now(), placar: pl, n: artes.length };
+      await guardarArtes(j, artes); toast("📸 Artes do jogo prontas na aba Mídias (resultado, craque, classificação e chave).");
+    } catch (e) { console.error(e); }
   }
 
   function maiorPontuador(j) {

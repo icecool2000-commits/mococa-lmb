@@ -49,6 +49,21 @@ async function prepararVideo(file) {
   return { blob: file, mime: file.type || "video/mp4", thumb, largura, altura };
 }
 
+// guarda um arquivo gerado pelo app (artes do jogo, cortes dos melhores momentos) na aba Mídias
+// o = { db, fs: { doc, setDoc }, app, file (File/Blob com nome), titulo, torneio: { id, nome }, autor, extra: {...} }
+export async function guardarArquivo(o) {
+  const { doc, setDoc } = o.fs, COL = "midias_" + o.app, f = o.file, video = (f.type || "").startsWith("video/");
+  if (video && f.size > MAX_VIDEO) throw new Error("vídeo maior que 50 MB");
+  const p = video ? await prepararVideo(f) : await prepararFoto(f);
+  const id = uid(), n = Math.max(1, Math.ceil(p.blob.size / PARTE));
+  const meta = { titulo: o.titulo || (f.name || "arquivo").replace(/\.[^.]+$/, ""), tipo: video ? "video" : "foto", mime: p.mime, tamanho: p.blob.size, partes: n, thumb: p.thumb || null,
+    largura: p.largura || null, altura: p.altura || null, torneio: o.torneio ? o.torneio.id : null, torneioNome: o.torneio ? o.torneio.nome : null, autor: o.autor || null, em: Date.now(), completo: false, ...(o.extra || {}) };
+  await setDoc(doc(o.db, COL, id), meta);
+  for (let k = 0; k < n; k++) { const d = await blobParaB64(p.blob.slice(k * PARTE, (k + 1) * PARTE)); await setDoc(doc(o.db, COL, id, "partes", String(k).padStart(4, "0")), { d }); }
+  await setDoc(doc(o.db, COL, id), { ...meta, completo: true });
+  return id;
+}
+
 export function montarMidias(ctx) {
   const { db, h, toast } = ctx, { collection, doc, onSnapshot, setDoc, deleteDoc } = ctx.fs;
   const COL = "midias_" + ctx.app, podeEditar = () => ctx.podeEditar();

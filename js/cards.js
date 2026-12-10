@@ -125,9 +125,10 @@ export function desenhar(card, stats) {
   const m = card.modelo || "lt", ps = (card.p || []).filter(Boolean), st = (card.st && card.st.length ? card.st : ST_PADRAO).slice(0, 3);
   const fig = card.estilo === "fig", raiz = el("div", "nc nc-" + m + (fig ? " nc-fig" : " nc-tv"));
   const moldura = () => fig ? [el("i", "nc-moldura"), el("i", "nc-fundo"), el("i", "nc-faixas")] : [];
-  if (m === "eq") return equipes(raiz, card, moldura);
+  if (m === "pat") return oferecimento(raiz, card);
+  if (m === "eq") return comOf(equipes(raiz, card, moldura), card);
   if (!ps.length) return raiz;
-  if (m === "mu" && ps.length > 1) return matchup(raiz, card, ps, st, stats || [], moldura);
+  if (m === "mu" && ps.length > 1) return comOf(matchup(raiz, card, ps, st, stats || [], moldura), card);
   const p = ps[0], s0 = (stats || [])[0];
   raiz.style.cssText = varsCor(p, alfaDe(card));
   const [pn, un] = partes(p.nome);
@@ -142,7 +143,7 @@ export function desenhar(card, stats) {
     if (p.tor) { box.append(sec("No torneio")); const g2 = el("div", "lat-grid"); [["JOGOS", p.tor.j], ["PTS", p.tor.pts], ["MÉDIA", String(p.tor.med).replace(".", ",")]].forEach(([r, v]) => { const c = el("div", "lat-st"); c.append(el("b", "nc-v", String(v)), el("small", null, r)); g2.append(c); }); box.append(g2); }
     const baixo = el("div", "lat-baixo"); baixo.append(nome, box);
     raiz.append(...[fq, topo, card.rot ? el("div", "lat-rot", card.rot) : null, baixo].filter(Boolean));
-    return raiz;
+    return comOf(raiz, card);
   }
   // tarja inferior
   const fq = foto(p, "lt-foto");
@@ -152,8 +153,27 @@ export function desenhar(card, stats) {
   mid.append(el("i", "nc-brilho"), nome, sub);
   const sts = el("div", "lt-stats"); st.forEach(k => { const c = el("div", "lt-st"); c.append(valor(p, k, s0), el("small", null, ROT_ST[k] || k)); sts.append(c); });
   raiz.append(fq, num, mid, sts); if (card.rot) raiz.append(el("div", "lt-tag", card.rot));
+  // patrocinador da vez na tarja (card.pat = { nome, logo })
+  if (card.pat && card.pat.logo) { const bx = el("div", "lt-pat"), im = el("img"); im.alt = card.pat.nome || ""; im.src = card.pat.logo; bx.append(el("small", null, "Patrocínio"), im); raiz.append(bx); }
   // gaveta (basquete): faltas, aproveitamento de LL, % dos pontos da equipe e pontos no quarto
   if (ESPORTE === "basquete" && card.gav !== false) { const g = gaveta(p, s0 || p.sj || {}); if (g) { raiz.append(g); raiz.classList.add("com-gav"); } }
+  return raiz;
+}
+// "oferecido por": faixa do patrocinador embaixo do card (card.of = { nome, logo, texto })
+function comOf(raiz, card) {
+  const o = card && card.of; if (!o || !o.logo) return raiz;
+  const bx = el("div", "nc-of"), im = el("img"); im.alt = o.nome || ""; im.src = o.logo;
+  const tx = el("div", "nc-of-tx"); tx.append(el("small", null, card.modelo === "eq" ? "Oferecimento" : "Oferecido por"), el("b", null, o.nome || ""));
+  if (o.texto) tx.append(el("em", null, o.texto));
+  bx.append(im, tx); raiz.append(bx); raiz.classList.add("com-of"); return raiz;
+}
+// card de patrocinadores (abertura / fim de jogo): card.pats = [{ nome, logo }]
+function oferecimento(raiz, card) {
+  raiz.classList.add("nc-mu", "nc-pat"); raiz.style.setProperty("--a", alfaDe(card));
+  const ps = (card.pats || []).filter(p => p && p.logo), topo = el("div", "mu-topo"); topo.append(el("b", null, card.rot || "Oferecimento"));
+  const g = el("div", "ncp-grade" + (ps.length === 1 ? " ncp-um" : ps.length <= 4 ? " ncp-pouco" : ""));
+  ps.forEach(p => { const it = el("div", "ncp-it"), im = el("img"); im.alt = p.nome || ""; im.src = p.logo; it.append(im); if (ps.length <= 4 && p.nome) it.append(el("small", null, p.nome)); g.append(it); });
+  if (card.sub) raiz.append(topo, g, el("div", "ncp-sub", card.sub)); else raiz.append(topo, g);
   return raiz;
 }
 const nomeQc = q => !q ? "PTS NO QUARTO" : /^P/.test(q) ? "PTS NA PRORROG." : "PTS NO " + q.replace("Q", "º QUARTO");
@@ -236,10 +256,10 @@ export function atualizarValores(raiz, card, stats) {
    4) fim do jogo: card lateral do cestinha (12 s), matchup dos cestinhas de cada equipe (12 s) e dos capitães (12 s).
    O card manual (Mostrar na live) tem prioridade: enquanto ele está na tela, os automáticos não aparecem. */
 export const AUTO_PADRAO = { on: false, ini: true, pts: true, q30: true, fim: true };
-export const AUTO_DUR = { eq: 12, cap: 20, dest: 12, pt: 8, q: 12, fim: 12, placar: 15 };
+export const AUTO_DUR = { eq: 12, cap: 20, dest: 12, pt: 8, q: 12, fim: 12, placar: 15, pat: 8 };
 const ROT_CESTA = { 1: "Lance livre convertido", 2: "Cesta de 2", 3: "Cesta de 3" };
 const nomeQ = q => !q ? "" : /^S\d/.test(q) ? "do " + q.slice(1) + "º set" : /^P/.test(q) ? "da prorrogação" + (q === "P1" ? "" : " " + q.slice(1)) : "do " + q.replace("Q", "º quarto");
-// o = { J, chave, agora, cfg, lado(pid) → "a"|"b", capitaes:{a,b}, destaques:{a,b}|null, num(pid) }  →  item na tela | null
+// o = { J, chave, agora, cfg, lado(pid) → "a"|"b", capitaes:{a,b}, destaques:{a,b}|null, num(pid), pats (há patrocinador para a abertura) }  →  item na tela | null
 export function criarAuto() {
   let chave = null, base = {}, fila = [], atual = null, pend = null, livre = 0, n = 0, fimVisto = false, ultQ = null, ultRest = null, qFeito = {}, local = {}, abreVisto;
   const pontos = J => { const o = {}; Object.entries((J && J.stats) || {}).forEach(([id, s]) => { o[id] = (s && s.p) || 0; }); return o; };
@@ -255,6 +275,7 @@ export function criarAuto() {
     fila = []; atual = null; pend = null;
     const c = o.capitaes || {}, d = o.destaques || {};
     fila.push({ ...item("eq", [], "Hoje tem jogo", AUTO_DUR.eq, "ini"), eq: "vs" });
+    if (o.pats) fila.push(item("pat", [], "Oferecimento", AUTO_DUR.pat, "ini"));
     if (c.a && c.b) fila.push(item("mu", [c.a, c.b], "Capitães", AUTO_DUR.cap, "ini"));
     if (d.a && d.b) fila.push(item("mu", [d.a, d.b], "Destaques das equipes", AUTO_DUR.dest, "ini"));
   }
@@ -276,6 +297,7 @@ export function criarAuto() {
     if (a && b) fila.push(item("mu", [a.id, b.id], !J.periodos && Array.isArray(J.sets) ? "Maiores pontuadores" : "Cestinhas do jogo", AUTO_DUR.fim, "fim"));
     const c = o.capitaes || {}; if (c.a && c.b) fila.push(item("mu", [c.a, c.b], "Capitães", AUTO_DUR.fim, "fim"));
     fila.push({ ...item("eq", [], "Fim de jogo", AUTO_DUR.placar, "fim"), eq: "fim" });
+    if (o.pats) fila.push(item("pat", [], "Oferecimento", AUTO_DUR.pat, "fim"));
   }
   function passo(o) {
     const cfg = o.cfg || {}, J = o.J, agora = o.agora || Date.now();
@@ -363,7 +385,10 @@ export function entrar(raiz) {
     qa(".eq-esc,.eq-ini").forEach((e, i) => anim(e, [{ transform: "scale(.2) rotate(-25deg)", opacity: 0 }, { transform: "scale(1.12) rotate(4deg)", opacity: 1, offset: .7 }, { transform: "none", opacity: 1 }], { duration: 800, delay: 300 + i * 120 }));
     anim(q(".eq-placar"), [{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.1)", opacity: 1, offset: .7 }, { transform: "none", opacity: 1 }], { duration: 650, delay: 500 });
     anim(q(".eq-venc"), [{ transform: "translate(-50%,40px) scale(.6)", opacity: 0 }, { transform: "translate(-50%,0)", opacity: 1 }], { duration: 520, delay: 1000 });
+    qa(".ncp-it").forEach((e, i) => anim(e, [{ transform: "translateY(40px) scale(.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 520, delay: 300 + i * 110 }));
   }
+  anim(q(".nc-of"), [{ transform: "translateY(30px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 520, delay: 900 });
+  anim(q(".lt-pat"), [{ transform: "translateX(-40px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 480, delay: 820 });
 }
 export function sair(raiz) {
   const m = raiz.classList.contains("nc-lat") ? "lat" : raiz.classList.contains("nc-mu") ? "mu" : "lt";
@@ -420,6 +445,27 @@ const CSS_CARDS = `
 .nc-brilho{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.22) 47%,rgba(255,255,255,.04) 53%,transparent 62%);background-size:260% 100%;background-position:120% 0;animation:nc-brilho 1.6s .9s ease-out 1 both;mix-blend-mode:screen;border-radius:inherit}
 @keyframes nc-brilho{to{background-position:-60% 0}}
 .nc-sem-anim .nc-brilho{animation:none;opacity:0}
+/* patrocínio: tarja, "oferecido por" e card de oferecimento */
+.lt-pat{flex:none;align-self:center;margin-left:16px;height:140px;min-width:170px;max-width:260px;padding:10px 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:16px;background:#fff;box-shadow:0 0 0 3px var(--c1),0 18px 30px rgba(0,0,0,.45)}
+.lt-pat small{font:700 15px Oswald,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#555}
+.lt-pat img{max-width:220px;max-height:92px;object-fit:contain}
+.nc-of{position:absolute;left:50%;top:calc(100% + 16px);transform:translateX(-50%);display:flex;align-items:center;gap:20px;min-width:440px;max-width:780px;height:86px;padding:8px 26px 8px 10px;border-radius:14px;background:#fff;color:#14161b;box-shadow:0 0 0 3px rgba(255,255,255,.35),0 18px 30px rgba(0,0,0,.5);white-space:nowrap}
+.nc-of img{height:70px;max-width:220px;object-fit:contain;flex:none}
+.nc-of-tx{display:flex;flex-direction:column;line-height:1.05;min-width:0}
+.nc-of-tx small{font:700 16px Oswald,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#777}
+.nc-of-tx b{font:600 32px Oswald,sans-serif;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}
+.nc-of-tx em{font:500 18px Oswald,sans-serif;font-style:normal;color:#555;overflow:hidden;text-overflow:ellipsis}
+.nc-lat .nc-of{top:auto;bottom:-104px;min-width:0;width:calc(100% + 40px)}
+.nc-mu.com-of{top:48%}
+.nc-mu.nc-pat{display:flex;flex-direction:column;align-items:center;gap:34px;width:auto;min-width:900px;max-width:1640px;height:auto;padding:150px 70px 60px;border-radius:28px;background:linear-gradient(180deg,rgba(18,21,28,calc(.94*var(--a,1))),rgba(6,7,10,calc(.96*var(--a,1))));box-shadow:0 0 0 1px rgba(255,255,255,.16),0 30px 60px rgba(0,0,0,.55)}
+.nc-pat .mu-topo{top:24px}
+.ncp-grade{display:flex;flex-wrap:wrap;justify-content:center;gap:26px;max-width:1500px}
+.ncp-it{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:300px;height:180px;padding:16px;border-radius:18px;background:#fff;box-shadow:0 14px 26px rgba(0,0,0,.4)}
+.ncp-it img{max-width:100%;max-height:120px;object-fit:contain}
+.ncp-it small{font:600 20px Oswald,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#333;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ncp-pouco .ncp-it{width:360px;height:230px}.ncp-pouco .ncp-it img{max-height:160px}
+.ncp-um .ncp-it{width:620px;height:340px}.ncp-um .ncp-it img{max-height:260px}
+.ncp-sub{font:600 24px Oswald,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#cfd5dd}
 /* tarja inferior */
 .nc-lt{left:110px;bottom:84px;height:168px;display:flex;align-items:stretch;filter:drop-shadow(0 22px 34px rgba(0,0,0,.6))}
 .lt-foto{width:236px;flex:none;border-radius:16px 0 0 16px;background:repeating-linear-gradient(118deg,rgba(255,255,255,.07) 0 3px,transparent 3px 16px),radial-gradient(120% 90% at 50% 100%,var(--c1l),var(--c1) 55%,var(--c1d));clip-path:inset(-90px 0 0 0 round 0 0 0 16px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
