@@ -11,6 +11,10 @@ const LIBS = {
   exceljs: "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js",
 };
 const carregados = {};
+// assinatura (WebP/PNG) -> PNG com tamanho, para o jsPDF e o ExcelJS
+export function pngAssinatura(url) { return new Promise(ok => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth || 1; c.height = im.naturalHeight || 1;
+  c.getContext("2d").drawImage(im, 0, 0); ok({ url: c.toDataURL("image/png"), w: c.width, h: c.height }); }; im.onerror = () => ok(null); im.src = url; }); }
+
 function script(url) {
   return carregados[url] || (carregados[url] = new Promise((ok, erro) => {
     const s = document.createElement("script"); s.src = url; s.onload = ok; s.onerror = () => { delete carregados[url]; erro(new Error("falha ao carregar " + url)); };
@@ -853,7 +857,12 @@ function dadosSumula(T, j, esporte) {
     [e.tecC && e.tecC + " C", e.tecB && e.tecB + " B", e.tecD && "D"].filter(Boolean).join(" ") + (e.tecFora ? " (desq.)" : "") || "0", e.llc + "/" + e.llt]; }) : null;
   const A = j.arbitros || {}, arbitros = [A.a1 && "1º árbitro: " + A.a1, A.a2 && "2º árbitro: " + A.a2, j.mesario && "mesário: " + j.mesario].filter(Boolean).join("   ·   ");
   // assinaturas: dupla de arbitragem, mesário, capitães e técnicos
-  const assinaturas = ["1º árbitro" + (A.a1 ? " – " + A.a1 : ""), "2º árbitro" + (A.a2 ? " – " + A.a2 : ""), "Mesário / anotador" + (j.mesario ? " – " + j.mesario : ""), ...lados.map(l => "Capitão – " + l.nome + (l.capitao ? " (" + l.capitao + ")" : "")), ...lados.filter(l => l.tecnico).map(l => "Técnico – " + l.nome + " (" + l.tecnico + ")")];
+  // assinatura digital (j.fiba.ass, mesma do modelo FIBA): crew = 1º árbitro, u1 = 2º, scorer = mesário, cap_a/b, tec_a/b, prot_a/b
+  const AS = ((j.fiba || {}).ass) || {}, im = c => (AS[c] && AS[c].img) || null;
+  const assinaturas = [{ t: "1º árbitro" + (A.a1 ? " – " + A.a1 : ""), img: im("crew") }, { t: "2º árbitro" + (A.a2 ? " – " + A.a2 : ""), img: im("u1") }, { t: "Mesário / anotador" + (j.mesario ? " – " + j.mesario : ""), img: im("scorer") },
+    ...lados.map((l, i) => ({ t: "Capitão – " + l.nome + (l.capitao ? " (" + l.capitao + ")" : ""), img: im("cap_" + "ab"[i]) })),
+    ...lados.map((l, i) => l.tecnico ? { t: "Técnico – " + l.nome + " (" + l.tecnico + ")", img: im("tec_" + "ab"[i]) } : null).filter(Boolean),
+    ...lados.map((l, i) => im("prot_" + "ab"[i]) ? { t: "Capitão em protesto – " + l.nome + (l.capitao ? " (" + l.capitao + ")" : ""), img: im("prot_" + "ab"[i]) } : null).filter(Boolean)];
   const eqOc = l => { const e = eq(j[l]); return { nome: e.nome, atletas: e.atletas || [], tecnico: e.tecnico || "", atec: ((j.fiba || {}).atec || {})[l] || "" }; };
   const ocorr = OC.linhas(j.ocorr, { a: eqOc("a"), b: eqOc("b") }, nomeQB);
   return { ocorr, BIR, et, lados, parciais, placar, sancoes, incompleta, temCart, mesa, resultado, arbitros, assinaturas, destaque: destaque && destaque.p ? destaque : null, info: [T.nome, et.nome, j.faseNome].filter(Boolean).join(" · "), quando: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra, fmtData(j.data || et.data), j.hora || et.hora].filter(Boolean).join(" · "),
@@ -913,7 +922,12 @@ export async function sumulaPDF(T, j, esporte, marca) {
   y += 8; doc.setDrawColor("#888"); doc.setLineWidth(0.3); doc.setFontSize(8.5); doc.setTextColor("#555");
   const ass = D.assinaturas, cw = (W - 30) / 2;
   if (y + Math.ceil(ass.length / 2) * 15 > doc.internal.pageSize.getHeight() - 12) { doc.addPage(); y = cabecalho(doc, logo, "Súmula da partida", D.info) + 8; }
-  ass.forEach((t, i) => { const x = 10 + (i % 2) * (cw + 10), yy = y + Math.floor(i / 2) * 15; doc.line(x, yy, x + cw, yy); doc.text(doc.splitTextToSize(t, cw)[0], x, yy + 4.5); });
+  const imgs = await Promise.all(ass.map(a => a.img ? pngAssinatura(a.img) : null)), alt = imgs.some(Boolean) ? 19 : 15;
+  if (alt > 15 && y + 6 + Math.ceil(ass.length / 2) * alt > doc.internal.pageSize.getHeight() - 12) { doc.addPage(); y = cabecalho(doc, logo, "Súmula da partida", D.info) + 8; }
+  if (alt > 15) y += 6;
+  ass.forEach((a, i) => { const x = 10 + (i % 2) * (cw + 10), yy = y + Math.floor(i / 2) * alt, g = imgs[i];
+    if (g) { const hh = Math.min(13, (cw - 10) * g.h / g.w), ww = hh * g.w / g.h; doc.addImage(g.url, "PNG", x + 4, yy - hh - 0.5, ww, hh); }
+    doc.line(x, yy, x + cw, yy); doc.text(doc.splitTextToSize(a.t, cw)[0], x, yy + 4.5); });
   rodapes(doc);
   doc.save(nomeSumula(T, j, D, "pdf"));
 }
@@ -938,10 +952,12 @@ export async function sumulaXLSX(T, j, esporte, marca) {
   if (D.ocorr.length) { tituloSecao(ws, "Relato de ocorrências", E); tabelaXL(ws, ["Quando", "Tipo", "Equipe", "Quem", "Categoria / relato"], D.ocorr.map(o => [o[0], o[1], o[2], o[3], (o[4] ? o[4] + ": " : "") + o[5]]), E, { esq: [0, 1, 2, 3, 4] }); }
   if (D.destaque) { tituloSecao(ws, (D.BIR ? "Maior pontuador: " : "Cestinha: ") + D.destaque.nome + " (" + D.destaque.eq + ") – " + D.destaque.p + " pontos", E); ws.__linha++; }
   tituloSecao(ws, "Assinaturas", E);
-  D.assinaturas.forEach(t => {
-    const r = ws.__linha; ws.getRow(r).height = 30; ws.getCell(r, 1).value = t; ws.getCell(r, 1).font = { name: "Calibri", size: 10, color: { argb: "FF555555" } };
-    ws.mergeCells(r, 2, r, 5); ws.getCell(r, 2).border = { bottom: { style: "thin", color: { argb: "FF888888" } } }; ws.__linha = r + 1;
-  });
+  for (const a of D.assinaturas) {
+    const r = ws.__linha, g = a.img ? await pngAssinatura(a.img) : null; ws.getRow(r).height = g ? 42 : 30; ws.getCell(r, 1).value = a.t; ws.getCell(r, 1).font = { name: "Calibri", size: 10, color: { argb: "FF555555" } };
+    ws.mergeCells(r, 2, r, 5); ws.getCell(r, 2).border = { bottom: { style: "thin", color: { argb: "FF888888" } } };
+    if (g) { const hh = 50, ww = Math.round(hh * g.w / g.h); ws.addImage(wb.addImage({ base64: g.url, extension: "png" }), { tl: { col: 1.15, row: r - 1 + 0.05 }, ext: { width: Math.min(ww, 260), height: Math.min(ww, 260) === ww ? hh : Math.round(260 * g.h / g.w) } }); }
+    ws.__linha = r + 1;
+  }
   await salvarXL(wb, nomeSumula(T, j, D, "xlsx"));
 }
 

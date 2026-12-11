@@ -1144,7 +1144,7 @@ export function montarTorneio(ctx) {
   }
 
   // ---------- súmula FIBA e relato de ocorrências ----------
-  const verModelo = {}; let scoutAberto = false; let detMesa = false;
+  const verModelo = {}; let scoutAberto = false, assAberto = false; let detMesa = false;
   const tipoSum = j => verModelo[j.id] || j.tipoSumula || T.tipoSumula || "app";
   const eqObj = id => { const e = eqDe(id) || {}; return { nome: eqNome(id), atletas: e.atletas || [], tecnico: e.tecnico || "", capitao: e.capitao || null }; };
   const eqsOc = j => ({ a: { ...eqObj(j.a), atec: ((j.fiba || {}).atec || {}).a || "" }, b: { ...eqObj(j.b), atec: ((j.fiba || {}).atec || {}).b || "" } });
@@ -1168,18 +1168,40 @@ export function montarTorneio(ctx) {
           else { if ((m.ini[l] || []).includes(aid)) { toast("Titular: já está marcado."); return; } const en = { ...((j.fiba || {}).entrou || {}) }; if (en[aid]) delete en[aid]; else en[aid] = m.q || qAt(); j.fiba = { ...(j.fiba || {}), entrou: en }; }
           salvarSumula(true); },
         campo: (path, v) => { const ps = path.split("."); let o = j; ps.slice(0, -1).forEach(p => { if (!o[p] || typeof o[p] !== "object") o[p] = {}; o = o[p]; }); o[ps[ps.length - 1]] = v || null; salvarSumula(true); },
-        assinar: (campo, val) => { const j = (sumulaLocal && sumulaLocal.id === jj.id) ? sumulaLocal : jj;  // a tela de assinatura pode ficar aberta enquanto chega outra versão do jogo
-          const a = { ...((j.fiba || {}).ass || {}) };
-          if (val) a[campo] = { ...val, por: (ctx.autor && ctx.autor()) || null }; else delete a[campo];
-          j.fiba = { ...(j.fiba || {}), ass: a };
-          const m = /^prot_([ab])$/.exec(campo);
-          if (val && m) { const r = res(j), l = m[1];
-            j.ocorr = [...(j.ocorr || []), { id: "prot" + Date.now().toString(36), tipo: "equipe", l, quem: null, nome: "", cat: "Reclamação / protesto",
-              txt: "O capitão de " + eqNome(j[l]) + (val.nome ? " (" + val.nome + ")" : "") + " assinou a súmula em protesto.", q: ultimoPeriodo(j), rel: "", placar: r.pa + " x " + r.pb, em: Date.now(), por: (ctx.autor && ctx.autor()) || null }]; }
-          toast(val ? "Assinatura registrada." : "Assinatura apagada."); salvarSumula(true); },
+        assinar: (campo, val) => assinarSumula(jj, campo, val),
         periodo: q => { if (!j.periodos.some(p => p.n === q)) { j.periodos.push({ n: q, a: 0, b: 0 }); cron.rest = BQ.duracaoQ(q); }
           periodoSel = q; if (j.mesa) j.mesa.q = q; salvarSumula(true); }
       } };
+  }
+  // assinatura digital da súmula (os dois modelos e o biribol): j.fiba.ass[campo] = {img, nome, em, por}
+  // campos: crew (1º árbitro), u1 (2º árbitro), u2, scorer (mesário), aux, crono, c24, tec_a/b, atec_a/b, cap_a/b, prot_a/b (capitão em protesto)
+  function assinarSumula(jj, campo, val) { const j = (sumulaLocal && sumulaLocal.id === jj.id) ? sumulaLocal : jj;  // a tela de assinatura pode ficar aberta enquanto chega outra versão do jogo
+    const a = { ...((j.fiba || {}).ass || {}) };
+    if (val) a[campo] = { ...val, por: (ctx.autor && ctx.autor()) || null }; else delete a[campo];
+    j.fiba = { ...(j.fiba || {}), ass: a };
+    const m = /^prot_([ab])$/.exec(campo);
+    if (val && m) { const r = res(j), l = m[1];
+      j.ocorr = [...(j.ocorr || []), { id: "prot" + Date.now().toString(36), tipo: "equipe", l, quem: null, nome: "", cat: "Reclamação / protesto",
+        txt: "O capitão de " + eqNome(j[l]) + (val.nome ? " (" + val.nome + ")" : "") + " assinou a súmula em protesto.", q: BIR ? "" : ultimoPeriodo(j), rel: "", placar: BIR ? r.sa + " x " + r.sb : r.pa + " x " + r.pb, em: Date.now(), por: (ctx.autor && ctx.autor()) || null }]; }
+    toast(val ? "Assinatura registrada." : "Assinatura apagada."); salvarSumula(true); }
+  // quem assina a súmula do app (mesma ordem do PDF)
+  function camposAssinatura(j) { const A = j.arbitros || {}, eqs = ["a", "b"].map(l => ({ l, e: T.equipes.find(x => x.id === j[l]) || {} }));
+    const cap = e => ((e.atletas || []).find(a => a.id === e.capitao) || {}).nome || "";
+    return [["crew", "1º árbitro", A.a1 || ""], ["u1", "2º árbitro", A.a2 || ""], ["scorer", "Mesário / anotador", j.mesario || ""],
+      ...eqs.map(({ l, e }) => ["cap_" + l, "Capitão – " + (e.nome || l.toUpperCase()), cap(e)]),
+      ...eqs.filter(({ e }) => e.tecnico).map(({ l, e }) => ["tec_" + l, "Técnico – " + e.nome, e.tecnico]),
+      ...eqs.map(({ l, e }) => ["prot_" + l, "Capitão em protesto – " + (e.nome || l.toUpperCase()), cap(e), true])]; }
+  function cardAssinaturas(j, ed, fim) {
+    const ass = ((j.fiba || {}).ass) || {}, o = { h, j, toast, acoes: { assinar: (c, v) => assinarSumula(j, c, v) } };
+    const linhas = camposAssinatura(j).filter(([c, , , prot]) => !prot || ass[c] || ed).map(([c, rot, nome, prot]) => { const a = ass[c];
+      return h("div", { class: "t-ass-l" + (prot ? " prot" : "") }, h("div", { class: "t-ass-q" }, h("b", { text: rot }), nome ? h("small", { text: nome }) : null),
+        a && a.img ? h("button", { type: "button", class: "t-ass-img", disabled: !ed, title: ed ? "Toque para refazer ou apagar" : rot, onclick: () => ed && FB.abrirAssinatura(o, c, rot, nome) }, h("img", { src: a.img, alt: "Assinatura: " + rot }))
+          : ed ? h("button", { type: "button", class: "ghost t-mini", onclick: () => FB.abrirAssinatura(o, c, rot, nome) }, "✍ Assinar")
+          : h("span", { class: "cap", text: fim ? "não assinou" : "—" })); });
+    const n = camposAssinatura(j).filter(([c, , , p]) => !p && ass[c]).length, tot = camposAssinatura(j).filter(([, , , p]) => !p).length;
+    return h("details", { class: "card t-ass", open: assAberto, ontoggle: e => { assAberto = e.target.open; } },
+      h("summary", { text: "✍ Assinaturas da súmula · " + n + " de " + tot }),
+      h("p", { class: "cap", text: "Cada um assina com o dedo. As assinaturas saem no PDF e no Excel da súmula." + (ed ? " Capitão em protesto: assine só se a equipe for protestar (vira ocorrência)." : "") }), ...linhas);
   }
   async function gerarFiba(j) {
     toast("Gerando a súmula FIBA…");
@@ -1246,6 +1268,7 @@ export function montarTorneio(ctx) {
       h("summary", { text: "📋 Scout de pontos (ARB) · assinatura dos técnicos" }),
       scoutAberto ? h("div", { class: "sc-rolo" }, FB.scout(dadosFiba(j, ed, fim))) : null,
       h("div", { class: "t-linha" }, h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarScout(j) }, "📄 Scout (PDF)"))));
+    if (!FIBA && j.a && j.b && !j.wo && (fim || j.status === "andamento")) painel.append(cardAssinaturas(j, ed, fim));
     if ((fim || FIBA) && !j.wo) painel.append(h("div", { class: "t-linha t-sum-exp" }, h("span", { class: "cap", text: "Gerar súmula:" }),
       fim && h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "pdf") }, "PDF"), fim && h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "xlsx") }, "Excel"),
       !BIR && j.a && j.b && h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarFiba(j) }, "PDF Oficial FIBA"),

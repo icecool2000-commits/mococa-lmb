@@ -97,8 +97,10 @@ function corrido(j, numDe) {
    j.fiba.ass[campo] = { img: data URL (webp/png transparente), nome, em, por }
    campos: tec_a, tec_b, atec_a, atec_b, prot_a, prot_b, scorer, aux, crono, c24, crew, u1, u2 */
 let assAberta = null;
+const png = url => new Promise(ok => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth || 1; c.height = im.naturalHeight || 1;
+  c.getContext("2d").drawImage(im, 0, 0); ok({ url: c.toDataURL("image/png"), w: c.width, h: c.height }); }; im.onerror = () => ok(null); im.src = url; });
 export function abrirAssinatura(o, campo, rotulo, nome) {
-  assAberta = { campo, rotulo, nome };
+  css(); assAberta = { campo, rotulo, nome };
   const { h } = o, atual = ((o.j.fiba || {}).ass || {})[campo];
   const cv = h("canvas"), ov = h("div", { class: "fb-ass", role: "dialog", "aria-label": "Assinatura: " + rotulo });
   let tracos = 0, des = false, ult = null, ctx2;
@@ -419,7 +421,9 @@ export async function pdf(o, ocorr) {
       doc.autoTable({ startY: 24, head: [["Quando", "Tipo", "Equipe", "Quem", "Categoria", "Relato"]], body: ocorr.linhas, styles: { fontSize: 8.5, cellPadding: 1.4, valign: "top" },
         headStyles: { fillColor: [30, 30, 30] }, columnStyles: { 0: { cellWidth: 30 }, 1: { cellWidth: 20 }, 2: { cellWidth: 26 }, 3: { cellWidth: 30 }, 4: { cellWidth: 26 } }, margin: { left: 8, right: 8 } });
       let y = doc.lastAutoTable.finalY + 16; if (y > H - 30) { doc.addPage(); y = 30; }
-      doc.setDrawColor("#888"); [["Crew chief", 10], ["Umpire 1", 75], ["Umpire 2", 140]].forEach(([t, x]) => { doc.line(x, y, x + 58, y); doc.setFontSize(8); doc.text(t, x, y + 4); });
+      const AS = ((o.j.fiba || {}).ass) || {}; doc.setDrawColor("#888");
+      for (const [t, x, c] of [["Crew chief", 10, "crew"], ["Umpire 1", 75, "u1"], ["Umpire 2", 140, "u2"]]) { doc.line(x, y, x + 58, y); doc.setFontSize(8); doc.text(t, x, y + 4);
+        const g = AS[c] && AS[c].img ? await png(AS[c].img) : null; if (g) { const hh = Math.min(12, 50 * g.h / g.w), ww = hh * g.w / g.h; doc.addImage(g.url, "PNG", x + 3, y - hh - 0.5, ww, hh); } }
     }
     doc.save(o.arquivo || "sumula-fiba.pdf");
   } finally { caixa.remove(); }

@@ -550,3 +550,9 @@ td.t-am{color:#b38900;font-weight:700}td.t-vm{color:#e0282e;font-weight:700}
 .avp-bts button{min-width:36px;padding:6px 8px}
 @media (max-width:520px){.avp-bts{flex-basis:100%}}
 @media (max-width:420px){.avt-ch{min-width:36px;padding:4px 6px}}
+/* assinaturas da súmula do app */
+.t-ass summary{cursor:pointer;font-weight:700}.t-ass > p{margin:6px 0 8px}
+.t-ass-l{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line,rgba(127,127,127,.25))}
+.t-ass-l.prot{opacity:.85}.t-ass-q{display:flex;flex-direction:column;min-width:0}.t-ass-q small{opacity:.75}
+.t-ass-img{background:#fff;border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:2px 8px;cursor:pointer;min-height:40px;display:flex;align-items:center}
+.t-ass-img img{max-height:38px;max-width:170px;display:block}.t-ass-img:disabled{cursor:default}
