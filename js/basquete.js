@@ -276,7 +276,7 @@ export function painel(o) {
       h("div", { class: "bq-lin" }, h("span", { text: "Tempos " + (q === "1Q" || q === "2Q" ? "(1º tempo)" : q === "3Q" || q === "4Q" ? "(2º tempo)" : "(prorr.)") }),
         h("span", { class: "bq-dots tempos" }, Array.from({ length: mx }, (_, i) => h("i", { class: i < usadosAqui ? "on" : "" }))),
         ed && h("button", { type: "button", class: "ghost t-mini", disabled: !disp, onclick: () => {
-          m.ev.push({ t: "to", l, q, u2: q === "4Q" && o.cron.rest <= 120 }); pararRelogios(o);
+          m.ev.push({ t: "to", l, q, min: Math.max(1, Math.min(Math.ceil(duracaoQ(q) / 60), Math.floor((duracaoQ(q) - o.cron.rest) / 60) + 1)), u2: q === "4Q" && o.cron.rest <= 120 }); pararRelogios(o);
           o.toast("Tempo de " + nomes[l] + " (1 minuto). Restam " + (disp - 1) + " neste " + (/^P/.test(q) ? "período" : "tempo") + "."); o.salvar();
         } }, "Pedir tempo")),
       (t.C || t.B || t.D || (o.tecnicos && o.tecnicos[l])) && h("div", { class: "bq-lin" }, h("span", { text: "Técnico" + (o.tecnicos && o.tecnicos[l] ? " " + o.tecnicos[l] : "") }),

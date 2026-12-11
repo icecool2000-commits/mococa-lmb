@@ -1,7 +1,8 @@
 // Exportações do torneio: tabela de jogos (para imprimir/preencher) e relatório completo,
 // em PDF (jsPDF + AutoTable) e Excel estilizado (ExcelJS). Bibliotecas carregadas só quando usadas.
 import * as C from "./torneio-core.js";
-import { resumo as resumoMesa } from "./basquete.js";
+import { resumo as resumoMesa, nomeQ as nomeQB } from "./basquete.js";
+import * as OC from "./ocorrencias.js";
 const PTS = () => C.REGRA.pontosSets;
 
 const LIBS = {
@@ -853,7 +854,9 @@ function dadosSumula(T, j, esporte) {
   const A = j.arbitros || {}, arbitros = [A.a1 && "1º árbitro: " + A.a1, A.a2 && "2º árbitro: " + A.a2, j.mesario && "mesário: " + j.mesario].filter(Boolean).join("   ·   ");
   // assinaturas: dupla de arbitragem, mesário, capitães e técnicos
   const assinaturas = ["1º árbitro" + (A.a1 ? " – " + A.a1 : ""), "2º árbitro" + (A.a2 ? " – " + A.a2 : ""), "Mesário / anotador" + (j.mesario ? " – " + j.mesario : ""), ...lados.map(l => "Capitão – " + l.nome + (l.capitao ? " (" + l.capitao + ")" : "")), ...lados.filter(l => l.tecnico).map(l => "Técnico – " + l.nome + " (" + l.tecnico + ")")];
-  return { BIR, et, lados, parciais, placar, sancoes, incompleta, temCart, mesa, resultado, arbitros, assinaturas, destaque: destaque && destaque.p ? destaque : null, info: [T.nome, et.nome, j.faseNome].filter(Boolean).join(" · "), quando: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra, fmtData(j.data || et.data), j.hora || et.hora].filter(Boolean).join(" · "),
+  const eqOc = l => { const e = eq(j[l]); return { nome: e.nome, atletas: e.atletas || [], tecnico: e.tecnico || "", atec: ((j.fiba || {}).atec || {})[l] || "" }; };
+  const ocorr = OC.linhas(j.ocorr, { a: eqOc("a"), b: eqOc("b") }, nomeQB);
+  return { ocorr, BIR, et, lados, parciais, placar, sancoes, incompleta, temCart, mesa, resultado, arbitros, assinaturas, destaque: destaque && destaque.p ? destaque : null, info: [T.nome, et.nome, j.faseNome].filter(Boolean).join(" · "), quando: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra, fmtData(j.data || et.data), j.hora || et.hora].filter(Boolean).join(" · "),
     escudos: ["a", "b"].map(l => eq(j[l]).escudo || null) };
 }
 const nomeSumula = (T, j, D, ext) => arquivo(T, "sumula-" + (D.lados[0].nome + "-x-" + D.lados[1].nome).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase() + "." + ext);
@@ -900,6 +903,10 @@ export async function sumulaPDF(T, j, esporte, marca) {
     y = secao(doc, y, "Sanções", logo);
     y = tabela(doc, y, { head: [["Sanção", "Equipe", "Quem", "Set", "Placar"]], body: [...D.sancoes, ...(D.incompleta ? [[D.incompleta, "", "", "", ""]] : [])], styles: { fontSize: 8.5, cellPadding: 1.1 } }, logo);
   }
+  if (D.ocorr.length) {
+    y = secao(doc, y, "Relato de ocorrências", logo);
+    y = tabela(doc, y, { head: [["Quando", "Tipo", "Equipe", "Quem", "Categoria", "Relato"]], body: D.ocorr, styles: { fontSize: 8.5, cellPadding: 1.2, valign: "top" }, columnStyles: { 0: { cellWidth: 30 }, 1: { cellWidth: 20 }, 2: { cellWidth: 26 }, 3: { cellWidth: 28 }, 4: { cellWidth: 26 } } }, logo);
+  }
   if (D.destaque) { doc.setFontSize(10); doc.setFont("helvetica", "bold"); doc.text((D.BIR ? "Maior pontuador: " : "Cestinha: ") + D.destaque.nome + " (" + D.destaque.eq + ") – " + D.destaque.p + " pontos", 10, y); doc.setFont("helvetica", "normal"); y += 8; }
   // assinaturas
   if (y > doc.internal.pageSize.getHeight() - 36) { doc.addPage(); y = cabecalho(doc, logo, "Súmula da partida", D.info); }
@@ -928,6 +935,7 @@ export async function sumulaXLSX(T, j, esporte, marca) {
   });
   if (D.mesa) { tituloSecao(ws, "Faltas de equipe por quarto, tempos e técnico", E); tabelaXL(ws, ["Equipe", "1º Q", "2º Q", "3º Q", "4º Q + prorr.", "Faltas", "Tempos", "Técnico/banco", "Lances livres"], D.mesa, E, { esq: [0] }); }
   if (D.sancoes.length || D.incompleta) { tituloSecao(ws, "Sanções", E); tabelaXL(ws, ["Sanção", "Equipe", "Quem", "Set", "Placar"], [...D.sancoes, ...(D.incompleta ? [[D.incompleta, "", "", "", ""]] : [])], E, { esq: [0, 1, 2] }); }
+  if (D.ocorr.length) { tituloSecao(ws, "Relato de ocorrências", E); tabelaXL(ws, ["Quando", "Tipo", "Equipe", "Quem", "Categoria / relato"], D.ocorr.map(o => [o[0], o[1], o[2], o[3], (o[4] ? o[4] + ": " : "") + o[5]]), E, { esq: [0, 1, 2, 3, 4] }); }
   if (D.destaque) { tituloSecao(ws, (D.BIR ? "Maior pontuador: " : "Cestinha: ") + D.destaque.nome + " (" + D.destaque.eq + ") – " + D.destaque.p + " pontos", E); ws.__linha++; }
   tituloSecao(ws, "Assinaturas", E);
   D.assinaturas.forEach(t => {

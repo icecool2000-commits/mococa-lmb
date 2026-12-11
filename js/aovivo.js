@@ -5,6 +5,7 @@
 import * as C from "./torneio-core.js";
 import * as R from "./rodizio.js";
 import * as BQ from "./basquete.js";
+import * as OC from "./ocorrencias.js";
 import * as K from "./cards.js";
 import * as PAT from "./patrocinio.js";
 import * as SOC from "./social.js";
@@ -378,7 +379,7 @@ function montarTx(ctx) {
     if (E && E.aoVivo && !srcAtual) boxDin.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "O canal do YouTube ainda não foi cadastrado no app." }), linkLive() && h("a", { class: "av-btn", href: linkLive(), target: "_blank", rel: "noopener" }, "Assistir no YouTube")));
     if (E && E.aoVivo && E.simBq) { jogo = simBqNoTempo(E, Date.now()); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(controlesSimBq()); }
     else if (!MANUAL && E && E.aoVivo && E.sim) { jogo = simAtual(); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(controlesSim()); }
-    else if (MANUAL && E && E.aoVivo && E.manual) { jogo = jogoManual(E.manual); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(cartaoTimes(), controlesPlacar()); }
+    else if (MANUAL && E && E.aoVivo && E.manual) { jogo = jogoManual(E.manual); boxDin.append(cartaoPlacar()); if (podeEditar()) boxDin.append(cartaoTimes(), controlesPlacar()); if (esporte !== "biribol" && (podeEditar() || (E.manual.ocorr || []).length)) boxDin.append(cartaoOcorr()); }
     else if (E && E.jogoId) boxDin.append(cartaoPlacar());
     if (E && E.aoVivo && E.igAtivo && igUser()) boxDin.append(h("a", { class: "av-btn av-ig", href: "https://www.instagram.com/" + igUser() + "/live/", target: "_blank", rel: "noopener" }, "● Ao vivo também no Instagram @" + igUser()));
     if (E && E.aoVivo && podeEditar() && !E.sim && !E.simBq) boxDin.append(cartaoLance());
@@ -822,6 +823,15 @@ function montarTx(ctx) {
     pendTj = { jid: m.jid, m: snap, rot: [rot, tit], t: setTimeout(() => { const p = pendTj; pendTj = null; if (p) registrarJogoTreino(p.m, p.rot); }, 3000) };
   }
   if (MANUAL && typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && pendTj) { clearTimeout(pendTj.t); const p = pendTj; pendTj = null; registrarJogoTreino(p.m, p.rot); } });
+  // relato de ocorrências do rachão/amistoso (E.manual.ocorr), igual ao da súmula do torneio
+  function cartaoOcorr() {
+    const m = E.manual, jog = m.jog || {};
+    const eqs = { a: { nome: m.nomeA || E.nomeA || "Time A", atletas: (jog.a || []).map(p => ({ id: p.id, nome: p.nome, num: p.num ?? p.ini ?? null })) }, b: { nome: m.nomeB || E.nomeB || "Time B", atletas: (jog.b || []).map(p => ({ id: p.id, nome: p.nome, num: p.num ?? p.ini ?? null })) } };
+    const pl = () => { const t = { a: 0, b: 0 }; (m.periodos || []).forEach(p => { t.a += p.a || 0; t.b += p.b || 0; }); return t.a + " x " + t.b; };
+    return h("div", { class: "t-card" }, OC.painel({ h, lista: () => E.manual.ocorr || [], gravar: l => salvarManual({ ...E.manual, ocorr: l }), eqs, ed: podeEditar(), toast, render: () => atualizar(true),
+      contexto: () => { const r = BQ.relogioAgora ? BQ.relogioAgora(E.manual) : null; return { q: E.manual.q || null, rel: r && r.rest != null ? BQ.fmtRel(Math.max(0, Math.round(r.rest))) : null, placar: pl() }; },
+      por: ctx.autor ? ctx.autor() || null : null, nomeQ: BQ.nomeQ, titulo: eqs.a.nome + " x " + eqs.b.nome }));
+  }
   async function registrarJogoTreino(m, [rotulo, titulo]) {
     try {
       const bir = esporte === "biribol", pts = { a: 0, b: 0 }, setsG = { a: 0, b: 0 };
@@ -835,12 +845,12 @@ function montarTx(ctx) {
         const ps = (m.periodos || []).map(x => ({ n: x.n, a: x.a || 0, b: x.b || 0 })); ps.forEach(x => { pts.a += x.a; pts.b += x.b; });
         if (fim && pts.a !== pts.b) venc = pts.a > pts.b ? "a" : "b"; placar = { periodos: ps };
       }
-      const stats = m.stats || {}, temPts = pts.a + pts.b > 0 || Object.values(stats).some(s => (s.p || 0) + (s.b || 0) + (s.as || 0) > 0);
+      const stats = m.stats || {}, temPts = pts.a + pts.b > 0 || (m.ocorr || []).length > 0 || Object.values(stats).some(s => (s.p || 0) + (s.b || 0) + (s.as || 0) > 0);
       if (!temPts) return;
       const jog = {}; ["a", "b"].forEach(l => { jog[l] = ((m.jog || {})[l] || []).map(p => ({ id: p.id, nome: p.nome, ...(p.f ? { f: p.f } : {}) })); });
       const d = new Date(), dia = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
       const rec = JSON.parse(JSON.stringify({ tj: ctx.appBase || ctx.app, esporte, jid: m.jid, dia, em: Date.now(), rotulo: rotulo || null, titulo: titulo || null, nomeA: m.nomeA || "Time A", nomeB: m.nomeB || "Time B",
-        ...placar, pts, setsG, venc, fim, jog, stats }));
+        ...placar, pts, setsG, venc, fim, jog, stats, ocorr: m.ocorr || [] }));
       await setDoc(doc(db, "ao_vivo", "tj_" + (ctx.appBase || ctx.app) + "_" + m.jid), rec);
     } catch (e) { console.error("registro do treino", e); }
   }

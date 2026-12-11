@@ -10,6 +10,8 @@ import { getDoc } from "./contingencia.js";
 import { montarAoVivo } from "./aovivo.js";
 import * as R from "./rodizio.js";
 import * as BQ from "./basquete.js";
+import * as FB from "./fiba.js";
+import * as OC from "./ocorrencias.js";
 import { montarEstatEquipe, botoesRelatorio } from "./estatequipe.js";
 
 export function montarTorneio(ctx) {
@@ -277,7 +279,7 @@ export function montarTorneio(ctx) {
         const extra = {};
         if (!BIR) { const q = Number(f.querySelector("#ge-mq").value), p = Number(f.querySelector("#ge-mp").value);
           if (!(q >= 1 && q <= 30) || !(p >= 1 && p <= 15)) { toast("Quarto entre 1 e 30 minutos; prorrogação entre 1 e 15."); return; }
-          extra.minQuarto = q; extra.minProrrog = p; }
+          extra.minQuarto = q; extra.minProrrog = p; extra.tipoSumula = f.querySelector("#ge-ts").value; }
         await salvarTorneio({ nome: f.querySelector("#ge-nome").value.trim() || T.nome, etapas, ...extra }); editandoGeral = false; toast("Torneio salvo."); render();
       } },
         h("label", { class: "t-lbl" }, "Nome do torneio", h("input", { id: "ge-nome", value: T.nome, maxlength: 60 })),
@@ -286,6 +288,8 @@ export function montarTorneio(ctx) {
           h("label", { class: "t-lbl" }, "Minutos de cada quarto", h("input", { id: "ge-mq", type: "number", min: 1, max: 30, step: 0.5, inputmode: "decimal", value: minQ(), oninput: e => marcarChipsMin(e.target) })),
           h("label", { class: "t-lbl" }, "Minutos da prorrogação", h("input", { id: "ge-mp", type: "number", min: 1, max: 15, step: 0.5, inputmode: "decimal", value: minP() }))),
         !BIR && chipsMin("ge-mq", minQ()),
+        !BIR && h("label", { class: "t-lbl" }, "Modelo de súmula dos jogos", h("select", { id: "ge-ts" }, h("option", { value: "app", selected: T.tipoSumula !== "fiba", text: "Súmula do app" }), h("option", { value: "fiba", selected: T.tipoSumula === "fiba", text: "Súmula Oficial FIBA" }))),
+        !BIR && h("p", { class: "cap", text: "É o padrão de todos os jogos; cada jogo pode trocar na própria súmula. A súmula FIBA também pode ser gerada em PDF em qualquer jogo." }),
         !BIR && h("p", { class: "cap", text: "Regra FIBA: quartos de 10 e prorrogação de 5 minutos. Vale para o relógio da súmula, da mesa e da live de todos os jogos deste torneio." }),
         T.etapas.map((et, i) => h("div", { class: "t-etapa-form" },
           h("input", { id: "ge-n" + i, value: et.nome, "aria-label": "Nome da etapa" }),
@@ -1139,6 +1143,40 @@ export function montarTorneio(ctx) {
     render();
   }
 
+  // ---------- súmula FIBA e relato de ocorrências ----------
+  const verModelo = {}; let detMesa = false;
+  const tipoSum = j => verModelo[j.id] || j.tipoSumula || T.tipoSumula || "app";
+  const eqObj = id => { const e = eqDe(id) || {}; return { nome: eqNome(id), atletas: e.atletas || [], tecnico: e.tecnico || "", capitao: e.capitao || null }; };
+  const eqsOc = j => ({ a: { ...eqObj(j.a), atec: ((j.fiba || {}).atec || {}).a || "" }, b: { ...eqObj(j.b), atec: ((j.fiba || {}).atec || {}).b || "" } });
+  const garantirMesa = j => { if (!j.mesa) j.mesa = { q: periodoSel || ultimoPeriodo(j), ini: { a: [], b: [] }, salto: null, ev: [], pend: null }; return j.mesa; };
+  function dadosFiba(j, ed, fim) {
+    const et = T.etapas[j.etapa] || {};
+    const salvarF = () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); };
+    const qAt = () => (periodoSel && j.periodos.some(p => p.n === periodoSel)) ? periodoSel : ultimoPeriodo(j);
+    return { h, j, T, render, toast, eqA: eqObj(j.a), eqB: eqObj(j.b), marca: marcaT() || ctx.marca, ed, fim, periodo: qAt(),
+      data: (j.data || et.data || "").split("-").reverse().join("/"), hora: j.hora || et.hora || "", local: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra].filter(Boolean).join(" · "),
+      arquivo: ("sumula-fiba-" + eqNome(j.a) + "-x-" + eqNome(j.b)).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase() + ".pdf",
+      acoes: {
+        cesta: (l, aid, v) => { periodoSel = qAt(); if (aid) pontoAtleta(aid, v); else pontoEquipe(l, v); },
+        desfazer: () => { const x = (j.marc || []).slice(-1)[0]; if (!x) return; periodoSel = x.q; if (x.a) pontoAtleta(x.a, -x.v); else pontoEquipe(x.l, -x.v); toast("Última cesta desfeita."); },
+        falta: (l, quem, tipo, ll) => { const m = garantirMesa(j); m.ev.push({ t: "f", l, quem, tipo, arr: 0, conv: false, q: m.q || qAt(), ll: ll || 0 }); toast(BQ.TIPOS[tipo].rot + " registrada" + (ll ? " · " + ll + " lance(s) livre(s)" : "") + "."); salvarF(); },
+        tempo: l => { const m = garantirMesa(j), q = m.q || qAt(), dur = BQ.duracaoQ(q), min = Math.max(1, Math.min(Math.ceil(dur / 60), Math.floor((dur - cron.rest) / 60) + 1));
+          m.ev.push({ t: "to", l, q, min, u2: q === "4Q" && cron.rest <= 120 }); pararCron(); toast("Pedido de tempo de " + eqNome(j[l]) + " (minuto " + min + ")."); salvarF(); },
+        entrou: (l, aid, antes) => { const m = garantirMesa(j);
+          if (antes) { const ini = m.ini[l] || (m.ini[l] = []), i = ini.indexOf(aid); if (i >= 0) ini.splice(i, 1); else if (ini.length < 5) ini.push(aid); else { toast("Já são 5 titulares: desmarque um antes."); return; } }
+          else { if ((m.ini[l] || []).includes(aid)) { toast("Titular: já está marcado."); return; } const en = { ...((j.fiba || {}).entrou || {}) }; if (en[aid]) delete en[aid]; else en[aid] = m.q || qAt(); j.fiba = { ...(j.fiba || {}), entrou: en }; }
+          salvarSumula(true); },
+        campo: (path, v) => { const ps = path.split("."); let o = j; ps.slice(0, -1).forEach(p => { if (!o[p] || typeof o[p] !== "object") o[p] = {}; o = o[p]; }); o[ps[ps.length - 1]] = v || null; salvarSumula(true); },
+        periodo: q => { if (!j.periodos.some(p => p.n === q)) { j.periodos.push({ n: q, a: 0, b: 0 }); cron.rest = BQ.duracaoQ(q); }
+          periodoSel = q; if (j.mesa) j.mesa.q = q; salvarSumula(true); }
+      } };
+  }
+  async function gerarFiba(j) {
+    toast("Gerando a súmula FIBA…");
+    try { const o = dadosFiba(j, false, true), eqs = eqsOc(j);
+      await FB.pdf(o, { titulo: eqNome(j.a) + " x " + eqNome(j.b) + " · " + T.nome, linhas: OC.linhas(j.ocorr, eqs, BQ.nomeQ) }); toast("Súmula FIBA pronta."); }
+    catch (e) { console.error(e); toast("Não deu para gerar a súmula FIBA. Confira a internet."); }
+  }
   async function gerarSumula(j, tipo) {
     toast("Gerando a súmula…");
     try { await (tipo === "pdf" ? X.sumulaPDF : X.sumulaXLSX)({ ...T }, j, esporte, marcaT() || { titulo: "Torneio", logo: "logo.png", escura: "#1f1f23", cor: "#555", destaque: "#999" }); toast("Súmula pronta."); }
@@ -1172,31 +1210,44 @@ export function montarTorneio(ctx) {
       atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, ponto: (l, d) => pontoEquipe(l, d) }));
     // mesa do basquete (quinteto, faltas, lances livres, tempos, posse alternada, relógios) logo abaixo do placar
-    if (MESA && j.a && j.b && !j.wo && (ed || j.mesa)) painel.append(BQ.painel({ h, j, ed, fim, nomeA: eqNome(j.a), nomeB: eqNome(j.b), toast, render,
+    const mesaEl = (MESA && j.a && j.b && !j.wo && (ed || j.mesa)) ? BQ.painel({ h, j, ed, fim, nomeA: eqNome(j.a), nomeB: eqNome(j.b), toast, render,
       atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, pontoAtleta: (aid, d) => pontoAtleta(aid, d),
       cron: { get rest() { return cron.rest; }, get rodando() { return cron.rodando; }, iniciar: iniciarCron, parar: pararCron, definir: seg => { cron.rest = seg; } },
-      irPeriodo: (n, criar) => { if (criar && !j.periodos.some(p => p.n === n)) j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; } }));
-    if (fim && !j.wo) painel.append(h("div", { class: "t-linha t-sum-exp" }, h("span", { class: "cap", text: "Gerar súmula:" }),
-      h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "pdf") }, "PDF"), h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "xlsx") }, "Excel")));
+      irPeriodo: (n, criar) => { if (criar && !j.periodos.some(p => p.n === n)) j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; } }) : null;
+    // modelo da súmula do basquete: app ou oficial FIBA (padrão do torneio, cada jogo pode trocar)
+    const FIBA = !BIR && j.a && j.b && !j.wo && tipoSum(j) === "fiba";
+    if (!BIR && j.a && j.b && !j.wo) painel.append(h("div", { class: "chips t-modelo" }, h("span", { class: "cap", text: "Modelo da súmula:" }),
+      [["app", "Súmula do app"], ["fiba", "Oficial FIBA"]].map(([k, t]) => h("button", { type: "button", class: "ghost t-mini", "aria-pressed": String(tipoSum(j) === k), onclick: () => { if (ed) { j.tipoSumula = k; salvarSumula(true); } else { verModelo[j.id] = k; render(); } } }, t))));
+    if (FIBA) {
+      painel.append(FB.folha(dadosFiba(j, ed, fim)));
+      if (mesaEl) painel.append(h("details", { class: "t-det-mesa", open: detMesa, ontoggle: e => { detMesa = e.target.open; } }, h("summary", { text: "Mesa completa (relógio, quinteto, faltas com lances livres, substituições, posse alternada)" }), mesaEl));
+    } else if (mesaEl) painel.append(mesaEl);
+    if (!BIR && j.a && j.b && !j.wo) painel.append(OC.painel({ h, lista: () => j.ocorr || [], gravar: l => { j.ocorr = l; salvarSumula(true); }, eqs: eqsOc(j), ed: podeEditar(), toast, render,
+      contexto: () => { const r = res(j); return { q: periodoSel || ultimoPeriodo(j), rel: pad(Math.floor(cron.rest / 60)) + ":" + pad(cron.rest % 60), placar: r.pa + " x " + r.pb }; },
+      por: ctx.autor ? ctx.autor() || null : null, nomeQ: BQ.nomeQ, titulo: eqNome(j.a) + " x " + eqNome(j.b) + " · " + T.nome }));
+    if ((fim || FIBA) && !j.wo) painel.append(h("div", { class: "t-linha t-sum-exp" }, h("span", { class: "cap", text: "Gerar súmula:" }),
+      fim && h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "pdf") }, "PDF"), fim && h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarSumula(j, "xlsx") }, "Excel"),
+      !BIR && j.a && j.b && h("button", { type: "button", class: "ghost t-mini", onclick: () => gerarFiba(j) }, "PDF Oficial FIBA")));
     // ⭐ lance bom (melhores momentos da live) e artes para as redes no fim do jogo
     if (ed && !fim && j.status === "andamento") painel.append(h("div", { class: "t-linha t-lance" },
       h("button", { type: "button", class: "lance-bom", onclick: () => marcarLanceBom(j) }, "⭐ Lance bom"),
       h("small", { class: "cap", text: (j.lances || []).length ? (j.lances || []).length + " marcado(s) · vão para os melhores momentos da live" : "Toque logo depois de uma jogada bonita: ela vai para os melhores momentos da live." })));
     if (fim && !j.wo && j.a && j.b) painel.append(painelArtesJogo(j, ed));
-    BIR ? sumulaBiribol(painel, j, ed, fim) : sumulaBasquete(painel, j, ed, fim);
+    const painelApp = FIBA ? h("div") : painel;
+    BIR ? sumulaBiribol(painelApp, j, ed, fim) : sumulaBasquete(painelApp, j, ed, fim);
     // atletas
-    painel.append(h("div", { class: "chips t-lados" }, ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(ladoSel === l), onclick: () => { ladoSel = l; render(); } }, eqTag(j[l])))));
+    painelApp.append(h("div", { class: "chips t-lados" }, ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(ladoSel === l), onclick: () => { ladoSel = l; render(); } }, eqTag(j[l])))));
     const eq = eqDe(j[ladoSel]);
     const ats = [...((eq && eq.atletas) || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999));
     if (eq && (eq.tecnico || eq.capitao)) { const cp = (eq.atletas || []).find(a => a.id === eq.capitao);
-      painel.append(h("p", { class: "cap t-comissao", text: [eq.tecnico && "Técnico: " + eq.tecnico, cp && "Capitão: nº " + (cp.num ?? "–") + " " + cp.nome].filter(Boolean).join(" · ") })); }
+      painelApp.append(h("p", { class: "cap t-comissao", text: [eq.tecnico && "Técnico: " + eq.tecnico, cp && "Capitão: nº " + (cp.num ?? "–") + " " + cp.nome].filter(Boolean).join(" · ") })); }
     const cartoes = aid => (j.sancoes || []).filter(x => x.quem === aid && (x.tipo === "amarelo" || x.tipo === "vermelho" || x.tipo === "desq")).flatMap(x => x.tipo === "desq" ? ["amarelo", "vermelho"] : [x.tipo]);
     const TIT_C = { amarelo: "Cartão amarelo", vermelho: LIGA_CART ? "Cartão vermelho (fora do set)" : "Cartão vermelho (expulso)" };
     const st = aid => j.stats[aid] || { p: 0, b: 0, as: 0 };
     const top = maiorPontuador(j);
-    if (top) painel.append(h("p", { class: "t-cest", text: (BIR ? "Maior pontuador" : "Cestinha") + ": " + top.nome + " (" + top.p + " pts)" }));
-    if (ed && !fim) painel.append(h("div", { class: "t-linha t-opts" },
+    if (top) painelApp.append(h("p", { class: "t-cest", text: (BIR ? "Maior pontuador" : "Cestinha") + ": " + top.nome + " (" + top.p + " pts)" }));
+    if (ed && !fim) painelApp.append(h("div", { class: "t-linha t-opts" },
       h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: modoCorrigir, onchange: e => { modoCorrigir = e.target.checked; render(); } }), "Modo corrigir (−)"),
       BIR && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: somaPlacar, onchange: e => { somaPlacar = e.target.checked; render(); } }), "Ponto do atleta soma no placar")));
     const lista = h("div", { class: "t-satl" });
@@ -1216,7 +1267,7 @@ export function montarTorneio(ctx) {
           BIR ? btn("+Ponto", () => marcarPonto(a.id, 1)) : [btn("+1", () => marcarPonto(a.id, 1)), btn("+2", () => marcarPonto(a.id, 2)), btn("+3", () => marcarPonto(a.id, 3))],
           btn(BIR ? "+Bloq" : "+Toco", () => marcarStat(a.id, "b"), "sec"), btn("+Assist", () => marcarStat(a.id, "as"), "sec"))));
     });
-    painel.append(lista);
+    painelApp.append(lista);
     if (ed) painel.append(h("div", { class: "t-linha t-sum-fim" },
       fim ? h("button", { type: "button", class: "ghost", onclick: () => { j.status = "andamento"; j.venc = null; salvarSumula(true); } }, "Reabrir jogo")
         : !BIR && h("button", { type: "button", onclick: () => encerrarBasquete(j) }, "Encerrar jogo")));
@@ -1275,7 +1326,7 @@ export function montarTorneio(ctx) {
     const d = modoCorrigir ? -v : v;
     if (s.p + d < 0) return;
     if (BIR) { const kS = "S" + Math.max(1, (j.sets || []).length); if (somaPlacar && !pontoEquipe(lado, d, true)) return; pontoQuarto(s, d, kS); }
-    else { if (!pontoEquipe(lado, d, true)) return; contarCesta(s, d); pontoQuarto(s, d); }
+    else { if (!pontoEquipe(lado, d, true, aid)) return; contarCesta(s, d); pontoQuarto(s, d); }
     s.p += d;
     if (j.status === "agendado") j.status = "andamento";
     salvarSumula();
@@ -1290,13 +1341,19 @@ export function montarTorneio(ctx) {
   function pontoAtleta(aid, d) {
     const j = sumulaLocal, a = atletaDe(aid); if (!a) { salvarSumula(true); return; }
     const lado = a.eid === j.a ? "a" : "b", s = j.stats[aid] || (j.stats[aid] = { p: 0, b: 0, as: 0 });
-    if (s.p + d < 0 || !pontoEquipe(lado, d, true)) { salvarSumula(true); return; }
+    if (s.p + d < 0 || !pontoEquipe(lado, d, true, aid)) { salvarSumula(true); return; }
     if (!BIR) { contarCesta(s, d); pontoQuarto(s, d); }
     s.p += d; if (j.status === "agendado") j.status = "andamento";
     salvarSumula(true);
   }
   // soma/subtrai pontos da equipe no set/período atual; retorna false se não pode
-  function pontoEquipe(lado, d, semSalvar) {
+  // placar corrido (súmula FIBA): j.marc = [{ l, a, v, q }] na ordem das cestas
+  function logCesta(j, lado, d, aid, q) {
+    if (BIR) return; const mc = j.marc || (j.marc = []);
+    if (d > 0) { mc.push({ l: lado, a: aid || null, v: d, q }); return; }
+    for (let k = mc.length - 1; k >= 0; k--) if (mc[k].l === lado && (!aid || mc[k].a === aid)) { if (mc[k].v + d > 0) mc[k].v += d; else mc.splice(k, 1); return; }
+  }
+  function pontoEquipe(lado, d, semSalvar, aid) {
     const j = sumulaLocal;
     if (BIR) {
       let i = j.sets.length - 1, s = j.sets[i];
@@ -1315,6 +1372,7 @@ export function montarTorneio(ctx) {
       const p = j.periodos.find(x => x.n === (periodoSel || ultimoPeriodo(j)));
       if (d < 0 && (p[lado] || 0) + d < 0) { toast("O placar do período já está zerado."); return false; }
       p[lado] = (p[lado] || 0) + d;
+      logCesta(j, lado, d, aid, p.n);
       if (p.n === "BO" && d > 0) { j.status = "encerrado"; j.venc = j[lado]; toast("Bola de ouro: vitória de " + eqNome(j[lado]) + "!"); }
     }
     if (j.status === "agendado") j.status = "andamento";
@@ -1371,7 +1429,9 @@ export function montarTorneio(ctx) {
     const r = C.resultadoBasquete({ ...j, status: "encerrado" });
     if (r.empate && j.fase === "mata") { toast("Empate no mata-mata: use prorrogação ou bola de ouro."); return; }
     perguntar(r.empate ? "Encerrar com empate (" + r.pa + " x " + r.pb + ")?" : "Encerrar o jogo com vitória de " + eqNome(r.venc) + " (" + r.pa + " x " + r.pb + ")?", () => {
-      j.status = "encerrado"; j.venc = r.venc; pararCron(); BQ.pararTudo(); salvarSumula(true);
+      j.status = "encerrado"; j.venc = r.venc; pararCron(); BQ.pararTudo();
+      if (!(j.fiba && j.fiba.fim)) { const d = new Date(); j.fiba = { ...(j.fiba || {}), fim: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }; }
+      salvarSumula(true);
     }, "Encerrar");
   }
 
