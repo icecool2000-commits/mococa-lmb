@@ -323,6 +323,7 @@ export function montarTorneio(ctx) {
     });
     if (jogos.some(j => j.status === "encerrado" && !j.wo)) w.append(cartaoClassificacaoGeral());
     w.append(cartaoExportar());
+    if (T.equipes.length >= 2) w.append(painelDivulgacao());
     if (T.demo) w.append(h("p", { class: "cap", text: "Este é um torneio de demonstração, com equipes e atletas fictícios. Para apagar: Editar → Apagar torneio." }));
     if (demoBtn) w.append(demoBtn);
     return w;
@@ -1278,6 +1279,7 @@ export function montarTorneio(ctx) {
       h("button", { type: "button", class: "lance-bom", onclick: () => marcarLanceBom(j) }, "⭐ Lance bom"),
       h("small", { class: "cap", text: (j.lances || []).length ? (j.lances || []).length + " marcado(s) · vão para os melhores momentos da live" : "Toque logo depois de uma jogada bonita: ela vai para os melhores momentos da live." })));
     if (fim && !j.wo && j.a && j.b) painel.append(painelArtesJogo(j, ed));
+    else if (!fim && !j.wo) painel.append(painelDivulgacaoJogo(j));
     const painelApp = FIBA ? h("div") : painel;
     BIR ? sumulaBiribol(painelApp, j, ed, fim) : sumulaBasquete(painelApp, j, ed, fim);
     // atletas
@@ -1332,6 +1334,40 @@ export function montarTorneio(ctx) {
     if (!ctx.midias) throw new Error("sem Mídias");
     for (const a of artes) await guardarArquivo({ db, fs: ctx.fs, app: ctx.midias.app, file: new File([a.blob], a.tipo + ".jpg", { type: "image/jpeg" }), titulo: a.titulo, torneio: { id: T.id, nome: T.nome }, autor: ctx.autor ? ctx.autor() : null, extra: { auto: "artes", jogo: j.id, arte: a.tipo, legenda: a.legenda || "" } });
   }
+
+  /* ---------- divulgação: capas do YouTube e posts antes dos jogos (social.js → gerarPromo) ---------- */
+  // jogos para a divulgação: os que existem (vagas do mata-mata com "Vencedor/Perdedor ...") + as fases finais ainda não geradas (et.agendaMata)
+  function jogosDivulgacao() {
+    const out = [];
+    T.etapas.forEach((et, ei) => {
+      const js = jogosEtapa(ei).filter(j => !j.wo).sort((a, b) => ((a.data || et.data || "9") + (a.hora || et.hora || "")).localeCompare((b.data || et.data || "9") + (b.hora || et.hora || "")) || (a.rodada || 0) - (b.rodada || 0) || (a.ordem || 0) - (b.ordem || 0));
+      const rot = (j, l) => { if (j[l]) return null; const de = j.de || [], pe = j.perd || [], k = l === "a" ? 0 : 1;
+        const o = jogos.find(z => z.id === (pe.length ? pe[k] : de[k])); if (o) return (pe.length ? "Perdedor " : "Vencedor ") + (o.faseNome || "jogo") + (js.filter(z => z.faseNome === o.faseNome).length > 1 ? " " + ((o.ordem || 0) + 1) : "");
+        if (j.orig && j.orig[l]) { const [t, n] = String(j.orig[l]).split(":"); return (t === "p" ? "Perdedor" : "Vencedor") + " do jogo " + n; } return "A definir"; };
+      js.forEach(j => out.push({ ...j, etapa: ei, data: j.data || et.data || "", hora: j.hora || et.hora || "", local: j.local || et.local || "", rotA: rot(j, "a"), rotB: rot(j, "b") }));
+      // fases finais combinadas antes (ainda sem jogos)
+      const temMata = js.some(j => j.fase === "mata"), ag = et.agendaMata || [];
+      if (!temMata && ag.length) {
+        const gs = C.gruposDe(et), cruz = et.cruzado && gs.length === 2 && (et.classificam || 2) === 2, L = C.letraGrupo;
+        ag.forEach(a => { let rA = "A definir", rB = "A definir";
+          if (/semi/i.test(a.fase) && cruz) { rA = a.i ? "1º Grupo " + L(1) : "1º Grupo " + L(0); rB = a.i ? "2º Grupo " + L(0) : "2º Grupo " + L(1); }
+          else if (/3º|terceiro/i.test(a.fase)) { rA = "Perdedor Semifinal 1"; rB = "Perdedor Semifinal 2"; }
+          else if (/final/i.test(a.fase)) { rA = "Vencedor Semifinal 1"; rB = "Vencedor Semifinal 2"; }
+          out.push({ id: "prev-" + ei + "-" + a.fase + "-" + (a.i || 0), previsto: true, etapa: ei, faseNome: a.fase + (ag.filter(z => z.fase === a.fase).length > 1 ? " " + ((a.i || 0) + 1) : ""), data: a.data || "", hora: a.hora || "", local: et.local || "", rotA: rA, rotB: rB, status: "agendado" }); });
+      }
+    });
+    out.forEach((j, i) => { if (!j.num) j.num = i + 1; });
+    return out;
+  }
+  const dadosPromo = () => ({ T: { ...T }, jogos: jogosDivulgacao(), esporte, marca: marcaT() || ctx.marca || {}, fotoDe: fotoArte, pats: PAT.paraArtes(), hashtags: ctx.midias ? ctx.midias.hashtags || "" : "",
+    canal: ctx.aoVivo && ctx.aoVivo.canal && ctx.aoVivo.canal.handle ? "@" + String(ctx.aoVivo.canal.handle).replace(/^@/, "") : "", local: "" });
+  async function guardarPromo(artes) {
+    if (!ctx.midias) throw new Error("sem Mídias");
+    for (const a of artes) await guardarArquivo({ db, fs: ctx.fs, app: ctx.midias.app, file: new File([a.blob], a.arq, { type: "image/jpeg" }), titulo: a.titulo, torneio: { id: T.id, nome: T.nome }, autor: ctx.autor ? ctx.autor() : null,
+      extra: { auto: "divulgacao", jogo: a.jogo || null, arte: a.tipo, legenda: [a.ytTitulo && "Título do YouTube: " + a.ytTitulo, a.legenda].filter(Boolean).join("\n\n") } });
+  }
+  function painelDivulgacao() { return SOC.painelPromo({ chave: "torneio:" + T.id, nome: T.nome, toast, dados: dadosPromo, guardar: podeEditar() && ctx.midias ? guardarPromo : null }); }
+  function painelDivulgacaoJogo(j) { return SOC.painelPromo({ chave: "jogo:" + j.id, so: j.id, nome: T.nome, titulo: "📣 Capa da live no YouTube e posts deste jogo", toast, dados: dadosPromo, guardar: podeEditar() && ctx.midias ? guardarPromo : null }); }
   function painelArtesJogo(j, ed) {
     const r = res(j), chave = j.id + ":" + (BIR ? r.sa + "-" + r.sb : r.pa + "-" + r.pb);
     const el = SOC.painelArtes({ chave, toast, dados: () => dadosArtes(j), guardar: ed && ctx.midias ? artes => guardarArtes(j, artes) : null });

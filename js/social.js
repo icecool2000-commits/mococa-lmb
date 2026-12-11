@@ -386,6 +386,281 @@ export function painelMomentos(ctx) {
   return { el: box, atualizar(l) { lista = (l || []).filter(x => x && x.tr); if (!prog) pintar(); } };
 }
 
+
+/* ================= DIVULGAÇÃO: capas do YouTube e posts antes dos jogos ================= */
+// x = { T, jogos: [{id, num, a, b, rotA, rotB, faseNome, data, hora, local, quadra, status, previsto}], esporte, marca, fotoDe(aid), pats, hashtags, canal: "@handle", local }
+const DIAS = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"], DIAS_L = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const dataBR = s => { if (!s) return ""; const [y, m, d] = s.split("-"); return d + "/" + m; };
+const diaSem = (s, longo) => { if (!s) return ""; const [y, m, d] = s.split("-").map(Number), w = new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay(); return (longo ? DIAS_L : DIAS)[w]; };
+const eqDe = (T, id) => (T.equipes || []).find(e => e.id === id) || null;
+function ladoPromo(T, id, rot) { const e = id && eqDe(T, id); return e ? { nome: e.nome, escudo: e.escudo, cor1: e.cor1, cor2: e.cor2, e } : { nome: rot || "A definir", vaga: true }; }
+function quando(j, x) { return [diaSem(j.data) && diaSem(j.data) + " " + dataBR(j.data), j.hora && j.hora.replace(":", "H")].filter(Boolean).join(" · "); }
+function localDe(j, x) { const et = ((x.T.etapas || [])[j.etapa || 0]) || {}; return [j.local || et.local || x.local || "", j.quadra || ""].filter(Boolean).join(" · "); }
+function fundoDuplo(g, W, H, cA, cB, m) {
+  const a = hex2(cA || m.cor), b = hex2(cB || m.escura || "#222"), e = [8, 10, 16];
+  const ga = g.createLinearGradient(0, 0, W * 0.55, H); ga.addColorStop(0, rgb(mist(a, [255, 255, 255], 0.08))); ga.addColorStop(1, rgb(mist(a, e, 0.65)));
+  g.fillStyle = ga; g.fillRect(0, 0, W, H);
+  g.save(); g.beginPath(); g.moveTo(W * 0.58, 0); g.lineTo(W, 0); g.lineTo(W, H); g.lineTo(W * 0.42, H); g.closePath(); g.clip();
+  const gb = g.createLinearGradient(W, 0, W * 0.45, H); gb.addColorStop(0, rgb(mist(b, [255, 255, 255], 0.08))); gb.addColorStop(1, rgb(mist(b, e, 0.65)));
+  g.fillStyle = gb; g.fillRect(0, 0, W, H); g.restore();
+  g.save(); g.globalAlpha = 0.07; g.strokeStyle = "#fff"; g.lineWidth = 3; for (let x = -H; x < W; x += 30) { g.beginPath(); g.moveTo(x, H); g.lineTo(x + H * 0.6, 0); g.stroke(); } g.restore();
+  // faixa diagonal no meio
+  g.save(); g.beginPath(); g.moveTo(W * 0.565, 0); g.lineTo(W * 0.595, 0); g.lineTo(W * 0.435, H); g.lineTo(W * 0.405, H); g.closePath(); g.fillStyle = m.destaque || "#f6d20b"; g.globalAlpha = 0.9; g.fill(); g.restore();
+  const v = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.8); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.55)"); g.fillStyle = v; g.fillRect(0, 0, W, H);
+}
+function vaga(g, cx, cy, r, rot) {
+  g.save(); g.beginPath(); g.arc(cx, cy, r * 0.85, 0, Math.PI * 2); g.fillStyle = "rgba(0,0,0,.35)"; g.fill(); g.setLineDash([r * 0.12, r * 0.08]); g.lineWidth = Math.max(4, r * 0.04); g.strokeStyle = "rgba(255,255,255,.6)"; g.stroke(); g.restore();
+  texto(g, "?", cx, cy + r * 0.32, r, r * 0.9, { fam: ANTON, cor: "rgba(255,255,255,.75)" });
+}
+function selo(g, x, y, txt, size, cor, corTxt, al = "left") {
+  g.font = "700 " + size + "px " + OSW; const w = g.measureText(txt).width + size * 1.4, h = size * 1.7, x0 = al === "right" ? x - w : al === "center" ? x - w / 2 : x;
+  g.save(); rr(g, x0, y, w, h, h / 2); g.fillStyle = cor; g.fill(); g.restore();
+  texto(g, txt, x0 + w / 2, y + h * 0.69, w, size, { peso: 700, cor: corTxt || "#fff" }); return w;
+}
+function aoVivo(g, x, y, size, al) {
+  const txt = "AO VIVO"; g.font = "700 " + size + "px " + OSW; const w = g.measureText(txt).width + size * 2.4, h = size * 1.7, x0 = al === "right" ? x - w : al === "center" ? x - w / 2 : x;
+  g.save(); rr(g, x0, y, w, h, h / 2); g.fillStyle = "#e11d2a"; g.shadowColor = "rgba(0,0,0,.4)"; g.shadowBlur = 12; g.fill(); g.restore();
+  g.beginPath(); g.arc(x0 + size * 0.9, y + h / 2, size * 0.32, 0, Math.PI * 2); g.fillStyle = "#fff"; g.fill();
+  texto(g, txt, x0 + size * 1.4 + (w - size * 1.4) / 2 - size * 0.2, y + h * 0.69, w, size, { peso: 700 });
+}
+async function logoTopo(g, x, m, x0, y0, s) {
+  const lg = await img(x.T.logo || m.logo); if (!lg) return 0;
+  g.save(); g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 14; rr(g, x0, y0, s, s, s * 0.18); g.fillStyle = "#fff"; g.fill(); g.restore(); conter(g, lg, x0 + s * 0.07, y0 + s * 0.07, s * 0.86, s * 0.86); return s;
+}
+// capa VS de um jogo: fmt = "yt" (1280x720) | "feed" (1080x1350) | "story" (1080x1920)
+async function arteVS(x, j, fmt) {
+  const m = x.marca || {}, W = fmt === "yt" ? 1280 : 1080, H = fmt === "yt" ? 720 : fmt === "feed" ? 1350 : 1920, [c, g] = tela(W, H);
+  const A = ladoPromo(x.T, j.a, j.rotA), B = ladoPromo(x.T, j.b, j.rotB), dest = m.destaque || "#f6d20b", escTxt = luz(hex2(dest)) > 0.6 ? "#111" : "#fff";
+  fundoDuplo(g, W, H, A.cor1 || m.cor, B.cor1 || m.escura, m);
+  const [ea, eb] = await Promise.all([img(A.escudo), img(B.escudo)]);
+  const yt = fmt === "yt", st = fmt === "story";
+  // topo: logo do torneio + nome + fase
+  const sL = yt ? 92 : 120, wl = await logoTopo(g, x, m, yt ? 34 : 50, yt ? 28 : 54, sL), tx = (yt ? 34 : 50) + (wl ? wl + 20 : 0);
+  if (yt) {
+    texto(g, (x.T.nome || "").toUpperCase(), tx, 70, W - tx - 230, 34, { fam: ANTON, al: "left", sombra: 8 });
+    texto(g, (j.faseNome || "").toUpperCase(), tx, 112, W - tx - 230, 28, { peso: 700, al: "left", cor: dest, sombra: 6 });
+    aoVivo(g, W - 34, 36, 30, "right");
+  } else {
+    texto(g, (x.T.nome || "").toUpperCase(), wl ? tx : W / 2, st ? 102 : 100, W - (wl ? tx + 50 : 100), 46, { fam: ANTON, al: wl ? "left" : "center", sombra: 8 });
+    texto(g, (j.faseNome || "").toUpperCase(), wl ? tx : W / 2, st ? 154 : 150, W - (wl ? tx + 50 : 100), 36, { peso: 700, al: wl ? "left" : "center", cor: dest, sombra: 6 });
+  }
+  // escudos, nomes e VS
+  const r = yt ? 150 : st ? 210 : 150, cyE = yt ? 370 : st ? 760 : 560, xa = yt ? W * 0.24 : W * 0.24, xb = W - xa;
+  const pinta = (L, im, cx) => { if (L.vaga) vaga(g, cx, cyE, r, L.nome); else escudoOuInicial(g, im, L.nome, cx, cyE, r, L.cor1); };
+  if (st) { // no story os escudos ficam um em cima do outro
+    const y1 = 520, y2 = 1150, rr2 = 190;
+    const pinta2 = (L, im, cy) => { if (L.vaga) vaga(g, W / 2, cy, rr2, L.nome); else escudoOuInicial(g, im, L.nome, W / 2, cy, rr2, L.cor1); };
+    pinta2(A, ea, y1); texto(g, A.nome.toUpperCase(), W / 2, y1 + rr2 + 76, W - 120, 68, { fam: ANTON, sombra: 10 });
+    texto(g, "VS", W / 2, (y1 + y2) / 2 + 92, 400, 150, { fam: ANTON, cor: dest, sombra: 22 });
+    pinta2(B, eb, y2); texto(g, B.nome.toUpperCase(), W / 2, y2 + rr2 + 76, W - 120, 68, { fam: ANTON, sombra: 10 });
+  } else {
+    pinta(A, ea, xa); pinta(B, eb, xb);
+    const fsN = yt ? 46 : 52, yN = cyE + r + (yt ? 58 : 72), wN = yt ? W * 0.4 : W * 0.46;
+    texto(g, A.nome.toUpperCase(), xa, yN, wN, fsN, { fam: ANTON, sombra: 10 }); texto(g, B.nome.toUpperCase(), xb, yN, wN, fsN, { fam: ANTON, sombra: 10 });
+    g.save(); g.lineWidth = yt ? 10 : 12; g.strokeStyle = "rgba(0,0,0,.55)"; g.font = (yt ? 170 : 200) + "px " + ANTON; g.textAlign = "center"; g.strokeText("VS", W / 2, cyE + (yt ? 60 : 72)); g.restore();
+    texto(g, "VS", W / 2, cyE + (yt ? 60 : 72), 400, yt ? 170 : 200, { fam: ANTON, cor: dest, sombra: 24 });
+  }
+  // faixa de data, hora e local
+  const q = quando(j, x), lc = localDe(j, x);
+  if (yt) {
+    g.save(); g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(0, H - 92, W, 92); g.fillStyle = dest; g.fillRect(0, H - 92, W, 6); g.restore();
+    texto(g, [q, lc].filter(Boolean).join("   ·   "), W / 2, H - 30, W - 80, 40, { fam: ANTON });
+  } else {
+    const yB = st ? 1570 : 980, hB = st ? 200 : 170;
+    g.save(); rr(g, 60, yB, W - 120, hB, 28); g.fillStyle = "rgba(0,0,0,.5)"; g.fill(); g.lineWidth = 4; g.strokeStyle = dest; g.stroke(); g.restore();
+    texto(g, q || "DATA A DEFINIR", W / 2, yB + hB * 0.48, W - 180, st ? 74 : 64, { fam: ANTON });
+    texto(g, lc || (x.canal ? "AO VIVO NO YOUTUBE " + x.canal : "AO VIVO NO YOUTUBE"), W / 2, yB + hB * 0.82, W - 180, 34, { peso: 600, cor: "rgba(255,255,255,.85)" });
+    if (!st || !x.pats || !x.pats.length) aoVivo(g, W / 2, yB - (st ? 110 : 96), 34, "center");
+    else aoVivo(g, W / 2, yB - 110, 34, "center");
+    if (lc && x.canal) texto(g, "📺 " + x.canal, W / 2, yB + hB + (st ? 60 : 50), W - 120, 30, { peso: 600, cor: "rgba(255,255,255,.8)" });
+  }
+  if (!yt) await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+// tabela de jogos (feed ou story)
+async function arteAgenda(x, story) {
+  const m = x.marca || {}, W = 1080, H = story ? 1920 : 1350, [c, g] = tela(W, H), T = x.T, dest = m.destaque || "#f6d20b";
+  fundo(g, W, H, m);
+  await cabecalho(g, W, { logo: T.logo }, m, "TABELA DE JOGOS", T.nome || "");
+  const js = [...x.jogos].sort((a, b) => ((a.data || "9") + (a.hora || "")).localeCompare((b.data || "9") + (b.hora || "")) || (a.num || 0) - (b.num || 0));
+  const dias = []; js.forEach(j => { const k = j.data || ""; let d = dias.find(z => z.k === k); if (!d) dias.push(d = { k, js: [] }); d.js.push(j); });
+  const escs = {}; await Promise.all((T.equipes || []).map(async e => { escs[e.id] = await img(e.escudo); }));
+  const top = story ? 260 : 230, fim = H - ((x.pats || []).some(p => p && p.logo) ? 170 : 90), n = js.length, nd = dias.length;
+  const lh = Math.min(story ? 120 : 92, (fim - top - nd * 62) / Math.max(1, n)), fs = Math.min(34, lh * 0.42);
+  let y = top;
+  for (const d of dias) {
+    texto(g, d.k ? (diaSem(d.k, true) + ", " + dataBR(d.k)).toUpperCase() : "DATA A DEFINIR", 60, y + 40, W - 120, 32, { peso: 700, al: "left", cor: dest }); y += 58;
+    for (const j of d.js) {
+      g.save(); rr(g, 50, y, W - 100, lh - 10, 14); g.fillStyle = "rgba(0,0,0,.3)"; g.fill(); g.restore();
+      const cy = y + (lh - 10) / 2, s = Math.min(lh - 26, 60);
+      texto(g, (j.hora || "--:--"), 120, cy + fs * 0.36, 130, fs * 1.1, { fam: ANTON, cor: "#fff" });
+      const lado = (id, rot, xx, al) => { const e = id && eqDe(T, id), es = id && escs[id];
+        if (es) conter(g, es, al === "right" ? xx - s : xx, cy - s / 2, s, s);
+        texto(g, e ? e.nome : rot || "A definir", al === "right" ? xx - (es ? s + 12 : 0) : xx + (es ? s + 12 : 0), cy + fs * 0.36, 300, fs, { peso: e ? 700 : 500, al: al === "right" ? "right" : "left", cor: e ? "#fff" : "rgba(255,255,255,.6)" }); };
+      lado(j.a, j.rotA, 560, "right"); texto(g, "x", 600, cy + fs * 0.36, 40, fs, { peso: 700, cor: dest }); lado(j.b, j.rotB, 640, "left");
+      texto(g, (j.faseNome || "").replace(/^Disputa de /, "").toUpperCase(), 1000, cy - lh * 0.18, 150, fs * 0.55, { peso: 600, al: "right", cor: "rgba(255,255,255,.65)" });
+      y += lh;
+    }
+    y += 4;
+  }
+  await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+// capa geral do torneio (yt, feed, story): logo, nome, datas e escudos das equipes
+async function arteCapa(x, fmt) {
+  const m = x.marca || {}, T = x.T, W = fmt === "yt" ? 1280 : 1080, H = fmt === "yt" ? 720 : fmt === "feed" ? 1350 : 1920, [c, g] = tela(W, H), dest = m.destaque || "#f6d20b", yt = fmt === "yt";
+  fundo(g, W, H, m);
+  const ds = x.jogos.map(j => j.data).filter(Boolean).sort(), per = ds.length ? (ds[0] === ds[ds.length - 1] ? dataBR(ds[0]) : dataBR(ds[0]).slice(0, 2) + " A " + dataBR(ds[ds.length - 1])) + "/" + ds[0].slice(0, 4) : "";
+  const lg = await img(T.logo || m.logo), sL = yt ? 300 : fmt === "feed" ? 300 : 520, yL = yt ? 70 : fmt === "feed" ? 60 : 200;
+  if (lg) { g.save(); g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 40; conter(g, lg, yt ? 70 : (W - sL) / 2, yL, sL, sL); g.restore(); }
+  const eqs = T.equipes || [], escs = await Promise.all(eqs.map(e => img(e.escudo)));
+  if (yt) {
+    const x0 = 420, wT = W - x0 - 50;
+    texto(g, (T.nome || "").toUpperCase(), x0, 170, wT, 78, { fam: ANTON, al: "left", sombra: 12 });
+    texto(g, per, x0, 240, wT, 46, { fam: ANTON, al: "left", cor: dest });
+    aoVivo(g, x0, 280, 30, "left");
+    const n = eqs.length, s = Math.min(130, (wT + 20) / Math.max(1, Math.ceil(n / (n > 6 ? 2 : 1))) - 20), cols = n > 6 ? Math.ceil(n / 2) : n;
+    eqs.forEach((e, i) => { const r = Math.floor(i / cols), k = i % cols; const cx = x0 + k * (s + 20), cy = 390 + r * (s + 30); if (escs[i]) conter(g, escs[i], cx, cy, s, s); else escudoOuInicial(g, null, e.nome, cx + s / 2, cy + s / 2, s / 2, e.cor1); });
+    g.save(); g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, H - 76, W, 76); g.fillStyle = dest; g.fillRect(0, H - 76, W, 5); g.restore();
+    texto(g, [x.local, x.canal].filter(Boolean).join("   ·   ") || "TRANSMISSÃO AO VIVO", W / 2, H - 24, W - 80, 34, { fam: ANTON });
+    return c;
+  }
+  let y = yL + (lg ? sL + (fmt === "feed" ? 70 : 90) : 160);
+  texto(g, (T.nome || "").toUpperCase(), W / 2, y, W - 100, fmt === "story" ? 100 : 84, { fam: ANTON, sombra: 12 }); y += fmt === "story" ? 90 : 76;
+  if (per) { texto(g, per, W / 2, y, W - 100, 60, { fam: ANTON, cor: dest }); y += 50; }
+  const n = eqs.length, cols = n <= 4 ? n : Math.ceil(n / 2), s = Math.min(fmt === "feed" ? 150 : 170, (W - 120) / cols - 24), y0 = y + 40;
+  eqs.forEach((e, i) => { const r = Math.floor(i / cols), k = i % cols, nr = Math.min(cols, n - r * cols), x0 = (W - nr * (s + 24) + 24) / 2 + k * (s + 24), cy = y0 + r * (s + 70);
+    if (escs[i]) conter(g, escs[i], x0, cy, s, s); else escudoOuInicial(g, null, e.nome, x0 + s / 2, cy + s / 2, s / 2, e.cor1);
+    texto(g, e.nome.toUpperCase(), x0 + s / 2, cy + s + 36, s + 20, 24, { peso: 700, cor: "rgba(255,255,255,.9)" }); });
+  y = y0 + Math.ceil(n / cols) * (s + 70) + (fmt === "feed" ? 20 : 50);
+  aoVivo(g, W / 2, y, 34, "center"); y += fmt === "feed" ? 100 : 110;
+  if (x.local || x.canal) texto(g, [x.local, x.canal].filter(Boolean).join("  ·  "), W / 2, y, W - 120, 36, { peso: 600, cor: "rgba(255,255,255,.85)" });
+  await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+// apresentação de cada equipe (feed): escudo, nome e o elenco com foto, número e técnico
+async function arteElenco(x, e) {
+  const m = x.marca || {}, W = 1080, H = 1350, [c, g] = tela(W, H), dest = m.destaque || "#f6d20b";
+  const cor = hex2(e.cor1 || m.cor), cor2 = e.cor2 || dest;
+  const gr = g.createLinearGradient(0, 0, W * 0.4, H); gr.addColorStop(0, rgb(mist(cor, [255, 255, 255], 0.1))); gr.addColorStop(0.6, rgb(mist(cor, [10, 10, 14], 0.45))); gr.addColorStop(1, rgb(mist(cor, [0, 0, 0], 0.8)));
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.save(); g.globalAlpha = 0.07; g.strokeStyle = "#fff"; g.lineWidth = 3; for (let xx = -H; xx < W; xx += 30) { g.beginPath(); g.moveTo(xx, H); g.lineTo(xx + H * 0.6, 0); g.stroke(); } g.restore();
+  g.fillStyle = cor2; g.fillRect(0, 0, W, 12);
+  const es = await img(e.escudo); if (es) { g.save(); g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 30; conter(g, es, 50, 50, 210, 210); g.restore(); }
+  texto(g, "APRESENTANDO", 290, 110, W - 330, 34, { peso: 700, al: "left", cor: luz(hex2(cor2)) < 0.25 ? "#fff" : cor2 });
+  texto(g, e.nome.toUpperCase(), 290, 200, W - 330, 90, { fam: ANTON, al: "left", sombra: 12 });
+  texto(g, (x.T.nome || ""), 290, 248, W - 330, 30, { peso: 500, al: "left", cor: "rgba(255,255,255,.75)" });
+  const ats = (e.atletas || []), n = ats.length, cols = n > 9 ? 4 : 3, rows = Math.ceil(n / cols), top = 310, bot = H - ((x.pats || []).some(p => p && p.logo) ? 230 : 140);
+  const cw = (W - 100) / cols, ch = Math.min(260, (bot - top) / Math.max(1, rows)), r = Math.min(cw * 0.36, ch * 0.34);
+  const fotos = await Promise.all(ats.map(async a => { try { return await img(x.fotoDe ? await x.fotoDe(a.id) : null); } catch (er) { return null; } }));
+  ats.forEach((a, i) => {
+    const k = i % cols, rI = Math.floor(i / cols), nr = Math.min(cols, n - rI * cols), cx = (W - nr * cw) / 2 + k * cw + cw / 2, cy = top + rI * ch + r + 6;
+    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fillStyle = "rgba(255,255,255,.12)"; g.fill(); g.clip();
+    const f = fotos[i]; if (f) { const k2 = Math.max(2 * r / f.width, 2 * r / f.height) * 1.05; g.drawImage(f, cx - f.width * k2 / 2, cy - r * 1.02, f.width * k2, f.height * k2); }
+    else texto(g, (a.nome || "?").replace(/\s*\(.*\)/, "").split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase(), cx, cy + r * 0.3, r * 1.6, r * 0.8, { fam: ANTON, cor: "rgba(255,255,255,.8)" });
+    g.restore();
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.lineWidth = 5; g.strokeStyle = e.capitao === a.id ? dest : "rgba(255,255,255,.55)"; g.stroke();
+    if (a.num != null && a.num !== "") { g.beginPath(); g.arc(cx + r * 0.72, cy + r * 0.72, r * 0.3, 0, Math.PI * 2); g.fillStyle = cor2; g.fill(); texto(g, String(a.num), cx + r * 0.72, cy + r * 0.84, r * 0.5, r * 0.34, { fam: ANTON, cor: luz(hex2(cor2)) > 0.6 ? "#111" : "#fff" }); }
+    const nome = (a.nome || "").replace(/\s*\(([^)]*)\)\s*/, (s0, ap) => " “" + ap + "” ").trim();
+    texto(g, nome + (e.capitao === a.id ? " (C)" : ""), cx, cy + r + 38, cw - 16, Math.min(28, ch * 0.13), { peso: 700 });
+  });
+  if (e.tecnico) texto(g, "Técnico: " + e.tecnico, W / 2, bot + 50, W - 100, 32, { peso: 600, cor: "rgba(255,255,255,.85)" });
+  await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+// grupos (feed)
+async function arteGrupos(x) {
+  const T = x.T, et = (T.etapas || [])[0] || {}, gs = C.gruposDe(et); if (!gs.length || gs.every(gp => !gp.length)) return null;
+  const m = x.marca || {}, W = 1080, H = 1350, [c, g] = tela(W, H), dest = m.destaque || "#f6d20b";
+  fundo(g, W, H, m);
+  await cabecalho(g, W, { logo: T.logo }, m, gs.length > 1 ? "OS GRUPOS" : "AS EQUIPES", T.nome || "");
+  const escs = {}; await Promise.all((T.equipes || []).map(async e => { escs[e.id] = await img(e.escudo); }));
+  const top = 250, bot = H - ((x.pats || []).some(p => p && p.logo) ? 180 : 80), hg = (bot - top) / gs.length;
+  gs.forEach((gp, gi) => { const y0 = top + gi * hg;
+    texto(g, gs.length > 1 ? "GRUPO " + C.letraGrupo(gi) : "", W / 2, y0 + 56, W, 52, { fam: ANTON, cor: dest });
+    const n = gp.length, s = Math.min(200, (W - 100) / n - 40, hg - 180);
+    gp.forEach((id, i) => { const e = eqDe(T, id) || { nome: "—" }, cx = (W - n * (s + 40) + 40) / 2 + i * (s + 40); if (escs[id]) conter(g, escs[id], cx, y0 + 90, s, s); else escudoOuInicial(g, null, e.nome, cx + s / 2, y0 + 90 + s / 2, s / 2, e.cor1);
+      texto(g, e.nome.toUpperCase(), cx + s / 2, y0 + 90 + s + 44, s + 36, 30, { peso: 700 }); });
+  });
+  await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+const nomeJogoTxt = (T, j) => ladoPromo(T, j.a, j.rotA).nome + " x " + ladoPromo(T, j.b, j.rotB).nome;
+function textosYT(x, j) {
+  const T = x.T, jt = nomeJogoTxt(T, j), d = j.data ? dataBR(j.data) : "", hr = j.hora || "", lc = localDe(j, x), tag = x.hashtags ? "\n\n" + x.hashtags : "";
+  let tit = [T.nome, [j.faseNome, jt].filter(Boolean).join(": "), [d, hr].filter(Boolean).join(" ")].filter(Boolean).join(" | ");
+  if (tit.length > 100) tit = [jt, j.faseNome, [d, hr].filter(Boolean).join(" ")].filter(Boolean).join(" | ").slice(0, 100);
+  const bola = x.esporte === "biribol" ? "🏐 " : "🏀 ", desc = bola + T.nome + "\n" + (j.faseNome ? j.faseNome + ": " : "") + jt + "\n📅 " + (j.data ? diaSem(j.data, true) + ", " + d + "/" + j.data.slice(0, 4) : "data a definir") + (hr ? " às " + hr : "") + (lc ? "\n📍 " + lc : "") + "\n\nTransmissão ao vivo com placar, estatísticas e destaques dos atletas." + tag;
+  return { tit, desc, leg: "🆚 " + jt + "\n" + [T.nome, j.faseNome].filter(Boolean).join(" · ") + "\n📅 " + [j.data ? diaSem(j.data, true) + ", " + d : "", hr].filter(Boolean).join(" às ") + (lc ? "\n📍 " + lc : "") + "\n🔴 Ao vivo no YouTube" + (x.canal ? " " + x.canal : "") + tag };
+}
+// gera o material de divulgação → [{ grupo, tipo, titulo, legenda, ytTitulo, ytDesc, blob, w, h, arq }]
+// opts = { so: jogoId (só um jogo), jogos: true, torneio: true, equipes: true, onProg(i, n) }
+export async function gerarPromo(x, opts = {}) {
+  await fontes();
+  const out = [], T = x.T, tag = x.hashtags ? "\n" + x.hashtags : "", tarefas = [];
+  const add = (grupo, tipo, titulo, fn, extra = {}) => tarefas.push(async () => { const cv = await fn(); if (!cv) return; const blob = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.92));
+    if (blob) out.push({ grupo, tipo, titulo, blob, w: cv.width, h: cv.height, arq: nomeArq(titulo) + ".jpg", ...extra }); });
+  const lista = [...x.jogos].filter(j => !opts.so || j.id === opts.so).sort((a, b) => ((a.data || "9") + (a.hora || "")).localeCompare((b.data || "9") + (b.hora || "")) || (a.num || 0) - (b.num || 0));
+  if (!opts.so && opts.torneio !== false) {
+    const ds = x.jogos.map(j => j.data).filter(Boolean).sort();
+    const legT = (x.esporte === "biribol" ? "🏐 " : "🏀 ") + T.nome + (ds.length ? "\n📅 De " + dataBR(ds[0]) + " a " + dataBR(ds[ds.length - 1]) : "") + "\n" + (T.equipes || []).map(e => "• " + e.nome).join("\n") + "\n🔴 Todos os jogos ao vivo no YouTube" + (x.canal ? " " + x.canal : "") + tag;
+    add("torneio", "yt", "Capa do torneio (YouTube)", () => arteCapa(x, "yt"), { legenda: legT, ytTitulo: T.nome + " | Ao vivo", ytDesc: legT });
+    add("torneio", "feed", "Capa do torneio (feed)", () => arteCapa(x, "feed"), { legenda: legT });
+    add("torneio", "story", "Capa do torneio (story)", () => arteCapa(x, "story"), { legenda: legT });
+    add("torneio", "feed", "Tabela de jogos (feed)", () => arteAgenda(x, false), { legenda: "📅 Tabela de jogos do " + T.nome + "\n" + lista.map(j => [j.data ? dataBR(j.data) : "", j.hora, "·", nomeJogoTxt(T, j), j.faseNome ? "(" + j.faseNome + ")" : ""].filter(Boolean).join(" ")).join("\n") + tag });
+    add("torneio", "story", "Tabela de jogos (story)", () => arteAgenda(x, true), { legenda: "📅 Tabela de jogos do " + T.nome + tag });
+    add("torneio", "feed", "Grupos (feed)", () => arteGrupos(x), { legenda: (x.esporte === "biribol" ? "🏐" : "🏀") + " Os grupos do " + T.nome + tag });
+  }
+  if (!opts.so && opts.equipes !== false) (T.equipes || []).forEach(e => add("equipe", "feed", "Elenco – " + e.nome, () => arteElenco(x, e),
+    { legenda: "👥 Apresentando o " + e.nome + " no " + T.nome + "\n" + (e.atletas || []).map(a => (a.num != null && a.num !== "" ? a.num + " · " : "") + a.nome + (e.capitao === a.id ? " (C)" : "")).join("\n") + (e.tecnico ? "\nTécnico: " + e.tecnico : "") + tag }));
+  if (opts.jogos !== false) lista.forEach(j => { const t = textosYT(x, j), nm = (j.num ? "Jogo " + j.num + " – " : "") + nomeJogoTxt(T, j);
+    add("jogo", "yt", nm + " (capa YouTube)", () => arteVS(x, j, "yt"), { jogo: j.id, legenda: t.leg, ytTitulo: t.tit, ytDesc: t.desc });
+    add("jogo", "feed", nm + " (feed)", () => arteVS(x, j, "feed"), { jogo: j.id, legenda: t.leg });
+    add("jogo", "story", nm + " (story)", () => arteVS(x, j, "story"), { jogo: j.id, legenda: t.leg }); });
+  for (let i = 0; i < tarefas.length; i++) { if (opts.onProg) opts.onProg(i, tarefas.length); try { await tarefas[i](); } catch (e) { console.error(e); } }
+  return out;
+}
+// .zip com todas as imagens + um texto com títulos e descrições do YouTube e legendas
+export async function zipPromo(artes, nomeT) {
+  if (!window.JSZip) await new Promise((ok, er) => { const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; s.onload = ok; s.onerror = er; document.head.append(s); });
+  const z = new window.JSZip(), pasta = { torneio: "1-torneio", equipe: "2-equipes", jogo: "3-jogos" }; let txt = "";
+  artes.forEach(a => { z.file((pasta[a.grupo] || "") + "/" + a.arq, a.blob); txt += "=== " + a.titulo + " (" + a.w + "x" + a.h + ")\n" + (a.ytTitulo ? "Título do YouTube: " + a.ytTitulo + "\nDescrição do YouTube:\n" + a.ytDesc + "\n" : "") + (a.legenda ? "Legenda:\n" + a.legenda + "\n" : "") + "\n"; });
+  z.file("titulos-e-legendas.txt", txt);
+  return z.generateAsync({ type: "blob" });
+}
+// painel da divulgação: ctx = { titulo, dados() → x, so (jogoId opcional), toast, guardar(artes) opcional, aberto }
+const cachePromo = {};
+export function painelPromo(ctx) {
+  instalarCSS();
+  const box = hh("details", { class: "t-card soc-artes soc-promo" }), chave = ctx.chave || ctx.so || "torneio"; let estado = cachePromo[chave] || null, prog = "";
+  const copiar = async (t, ok) => { try { await navigator.clipboard.writeText(t); ctx.toast && ctx.toast(ok); } catch (e) { ctx.toast && ctx.toast("Não deu para copiar."); } };
+  const fig = a => { if (!a.url) a.url = URL.createObjectURL(a.blob);
+    return hh("figure", { class: "soc-fig soc-t-" + a.tipo }, hh("img", { src: a.url, alt: a.titulo, loading: "lazy" }), hh("figcaption", null, hh("b", { text: a.titulo }), hh("small", { text: a.w + " x " + a.h + (a.tipo === "yt" ? " · capa do YouTube" : a.tipo === "story" ? " · story" : " · feed") }),
+      hh("div", { class: "soc-bts" }, hh("button", { type: "button", class: "t-mini", onclick: () => compartilhar(a.blob, a.arq, a.legenda, ctx.toast) }, "Compartilhar"), hh("button", { type: "button", class: "ghost t-mini", onclick: () => baixar(a.blob, a.arq) }, "Baixar"),
+        a.ytTitulo && hh("button", { type: "button", class: "ghost t-mini", onclick: () => copiar(a.ytTitulo, "Título do YouTube copiado.") }, "Copiar título"),
+        a.ytDesc && hh("button", { type: "button", class: "ghost t-mini", onclick: () => copiar(a.ytDesc, "Descrição do YouTube copiada.") }, "Copiar descrição")))); };
+  const pintar = () => {
+    const ab = box.open; box.textContent = ""; box.open = ab;
+    box.append(hh("summary", null, ctx.titulo || "📣 Divulgação: capas do YouTube e posts"));
+    if (prog) { box.append(hh("p", { class: "cap", text: prog })); return; }
+    if (!estado) { box.append(hh("p", { class: "cap", text: ctx.so ? "Capa para a live do YouTube (1280x720) e posts de feed e story deste jogo, com escudos, data e horário. Prontos antes do jogo." : "Capas das lives do YouTube (1280x720) de cada jogo, posts de feed e story (VS dos jogos, capa do torneio, tabela de jogos, grupos e o elenco de cada equipe com as fotos). Tudo pronto antes dos jogos, com título e descrição para agendar a live." }),
+      hh("button", { type: "button", onclick: gerar }, "Gerar o material")); return; }
+    const grupos = [["torneio", "Torneio"], ["equipe", "Equipes"], ["jogo", "Jogos"]];
+    grupos.forEach(([k, rot]) => { const as = estado.filter(a => a.grupo === k); if (!as.length) return; if (!ctx.so) box.append(hh("h4", { class: "soc-h", text: rot + " (" + as.length + ")" })); box.append(hh("div", { class: "soc-grade" }, as.map(fig))); });
+    box.append(hh("p", { class: "cap", text: "Capa do YouTube: no YouTube Studio, ao agendar a live, envie a imagem em “Miniatura” e cole o título e a descrição. Compartilhar abre o Instagram/WhatsApp com a imagem e a legenda copiada." }),
+      hh("div", { class: "t-linha" }, hh("button", { type: "button", class: "t-mini", onclick: async () => { try { const z = await zipPromo(estado); baixar(z, nomeArq("divulgacao " + (ctx.nome || "torneio")) + ".zip"); } catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para montar o .zip."); } } }, "⬇ Baixar tudo (.zip)"),
+        hh("button", { type: "button", class: "ghost t-mini", onclick: gerar }, "Gerar de novo"),
+        ctx.guardar && hh("button", { type: "button", class: "ghost t-mini", onclick: async () => { prog = "Guardando na aba Mídias…"; pintar(); try { await ctx.guardar(estado); ctx.toast && ctx.toast("Material guardado na aba Mídias."); } catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para guardar."); } prog = ""; pintar(); } }, "Guardar em Mídias")));
+  };
+  async function gerar() { prog = "Montando o material…"; pintar();
+    try { estado = cachePromo[chave] = await gerarPromo(ctx.dados(), { so: ctx.so, onProg: (i, n) => { prog = "Montando o material… " + (i + 1) + " de " + n; const p = box.querySelector(".cap"); if (p) p.textContent = prog; } }); }
+    catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para montar o material."); }
+    prog = ""; pintar(); }
+  box.addEventListener("toggle", () => { if (box.open && !estado && !prog && ctx.so) gerar(); });
+  pintar(); if (ctx.aberto) box.open = true;
+  return box;
+}
+
 function instalarCSS() {
   if (document.getElementById("soc-css")) return;
   const s = document.createElement("style"); s.id = "soc-css"; s.textContent = `
@@ -403,5 +678,8 @@ function instalarCSS() {
 .soc-prog span{position:relative;display:block;text-align:center;line-height:26px;font-size:12px;font-weight:700}
 .soc-txs{margin:6px 0}
 .lance-bom{font-weight:800}
+.soc-h{margin:14px 0 4px}
+.soc-promo .soc-grade{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.soc-promo .soc-t-yt img{aspect-ratio:16/9;object-fit:cover}
 `; document.head.append(s);
 }
