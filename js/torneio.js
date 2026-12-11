@@ -1248,11 +1248,13 @@ export function montarTorneio(ctx) {
       atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, ponto: (l, d) => pontoEquipe(l, d) }));
     // mesa do basquete (quinteto, faltas, lances livres, tempos, posse alternada, relógios) logo abaixo do placar
-    const mesaEl = (MESA && j.a && j.b && !j.wo && (ed || j.mesa)) ? BQ.painel({ h, j, ed, fim, nomeA: eqNome(j.a), nomeB: eqNome(j.b), toast, render,
+    const oMesa = (MESA && j.a && j.b && !j.wo) ? { h, j, ed, fim, nomeA: eqNome(j.a), nomeB: eqNome(j.b), toast, render,
       atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, pontoAtleta: (aid, d) => pontoAtleta(aid, d),
       cron: { get rest() { return cron.rest; }, get rodando() { return cron.rodando; }, iniciar: iniciarCron, parar: pararCron, definir: seg => { cron.rest = seg; } },
-      irPeriodo: (n, criar) => { if (criar && !j.periodos.some(p => p.n === n)) j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; } }) : null;
+      irPeriodo: (n, criar) => { if (criar && !j.periodos.some(p => p.n === n)) j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; },
+      periodo: () => (periodoSel && j.periodos.some(p => p.n === periodoSel)) ? periodoSel : ultimoPeriodo(j) } : null;
+    const mesaEl = oMesa && (ed || j.mesa) ? BQ.painel(oMesa) : null;
     // modelo da súmula do basquete: app ou oficial FIBA (padrão do torneio, cada jogo pode trocar)
     const FIBA = !BIR && j.a && j.b && !j.wo && tipoSum(j) === "fiba";
     if (!BIR && j.a && j.b && !j.wo) painel.append(h("div", { class: "chips t-modelo" }, h("span", { class: "cap", text: "Modelo da súmula:" }),
@@ -1311,8 +1313,11 @@ export function montarTorneio(ctx) {
           h("span", { class: "c1" }, h("b", { text: s.c1 || 0 }), " LL" + (MESA && j.mesa ? (() => { const e = BQ.estado(j), x = e && e.ll[a.id]; return x ? " (" + x.c + "/" + x.t + ")" : ""; })() : ""))),
         ed && !fim && h("div", { class: "t-sabtns" },
           BIR ? btn("+Ponto", () => marcarPonto(a.id, 1)) : [btn("+1", () => marcarPonto(a.id, 1)), btn("+2", () => marcarPonto(a.id, 2)), btn("+3", () => marcarPonto(a.id, 3))],
-          btn(BIR ? "+Bloq" : "+Toco", () => marcarStat(a.id, "b"), "sec"), btn("+Assist", () => marcarStat(a.id, "as"), "sec"))));
+          btn(BIR ? "+Bloq" : "+Toco", () => marcarStat(a.id, "b"), "sec"), btn("+Assist", () => marcarStat(a.id, "as"), "sec"),
+          oMesa && btn("+Falta", () => { if (modoCorrigir) BQ.tirarFalta(oMesa, a.id); else { BQ.abrirFaltaRapida(j.id, ladoSel, a.id); render(); } }, "falta" + (BQ.faltaRapidaAberta(j.id, a.id) ? " aberta" : ""))),
+        ed && !fim && oMesa && BQ.faltaRapidaAberta(j.id, a.id) && BQ.faltaRapida(oMesa, a.id, ladoSel)));
     });
+    if (ed && !fim && oMesa) { const llp = BQ.llPendente(oMesa); if (llp) lista.prepend(llp); }
     painelApp.append(lista);
     if (ed) painel.append(h("div", { class: "t-linha t-sum-fim" },
       fim ? h("button", { type: "button", class: "ghost", onclick: () => { j.status = "andamento"; j.venc = null; salvarSumula(true); } }, "Reabrir jogo")

@@ -243,11 +243,12 @@ export function painel(o) {
   const numDe = id => { for (const l of ["a", "b"]) { const a = (o.atletas[l] || []).find(x => x.id === id); if (a) return a.num; } return null; };
   const nm = id => { for (const l of ["a", "b"]) { const a = (o.atletas[l] || []).find(x => x.id === id); if (a) return "nº " + (a.num ?? "–") + " " + a.nome + (o.capitaes && o.capitaes[l] === id ? " (C)" : ""); } return "?"; };
   const est = estado(j);
-  // ainda sem quinteto inicial
-  if (!est) {
+  // ainda sem quinteto inicial (a mesa pode já existir só com faltas marcadas pela lista de atletas)
+  if (!est || semQuinteto(j)) {
     if (!o.ed || o.fim) { w.append(h("p", { class: "cap", text: "A mesa (quinteto, faltas, tempos e posse) não foi usada neste jogo." })); return w; }
     if (!iniF || iniF.jid !== j.id) iniF = { jid: j.id, a: atl("a").slice(0, 5).map(x => x.id), b: atl("b").slice(0, 5).map(x => x.id), salto: "" };
     const okN = ["a", "b"].every(l => iniF[l].length === 5);
+    if (est && (j.mesa.ev || []).length) w.append(h("p", { class: "cap", text: "Já há " + j.mesa.ev.filter(e => e && e.t === "f").length + " falta(s) marcada(s) pela lista de atletas. Marcando o quinteto, a mesa completa (quadra, tempos, substituições, posse) passa a valer e as faltas continuam." }));
     w.append(h("p", { class: "cap", text: "Antes da bola ao alto: marque os 5 titulares de cada equipe e quem ganhou a bola ao alto. A partir daí a mesa controla faltas, lances livres, tempos, substituições e a posse alternada." }));
     ["a", "b"].forEach(l => w.append(h("div", { class: "bq-ini", style: "--c:" + CORES[l].c },
       h("b", { text: nomes[l] + " · titulares (" + iniF[l].length + "/5)" }),
@@ -258,8 +259,9 @@ export function painel(o) {
     w.append(h("span", { class: "t-sub", text: "Quem ganhou a bola ao alto?" }),
       h("div", { class: "chips" }, ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(iniF.salto === l), onclick: () => { iniF.salto = l; o.render(); } }, nomes[l]))),
       h("button", { type: "button", disabled: !okN || !iniF.salto, onclick: () => {
-        j.mesa = { q: "1Q", ini: { a: [...iniF.a], b: [...iniF.b] }, salto: iniF.salto, ev: [], pend: null };
-        iniF = null; o.cron.definir(duracaoQ("1Q")); o.irPeriodo("1Q"); posse.rest = 24; marcarRel(o); o.toast("Mesa pronta. A seta de posse alternada fica com " + nomes[outro(j.mesa.salto)] + "."); o.salvar();
+        const ant = j.mesa;
+        j.mesa = { q: (ant && ant.q) || "1Q", ini: { a: [...iniF.a], b: [...iniF.b] }, salto: iniF.salto, ev: (ant && ant.ev) || [], pend: (ant && ant.pend) || null };
+        iniF = null; if (!ant) { o.cron.definir(duracaoQ("1Q")); o.irPeriodo("1Q"); } posse.rest = 24; marcarRel(o); o.toast("Mesa pronta. A seta de posse alternada fica com " + nomes[outro(j.mesa.salto)] + "."); o.salvar();
       } }, "Começar o jogo"));
     return w;
   }
@@ -455,6 +457,83 @@ function desfazer(o) {
   }
   o.toast("Lance desfeito.");
   if (pts) o.pontoAtleta(pts[0], pts[1]); else o.salvar();
+}
+
+/* ---------- falta rápida pela lista de atletas da súmula (ao lado do +1/+2/+3) ---------- */
+// mesa criada só com faltas (sem quinteto): conta faltas de atleta/equipe, lances livres e penalidade normalmente
+const semQuinteto = j => !!(j.mesa && !((j.mesa.ini && j.mesa.ini.a) || []).length && !((j.mesa.ini && j.mesa.ini.b) || []).length);
+let rap = null;
+export function abrirFaltaRapida(jid, l, aid) { rap = rap && rap.jid === jid && rap.aid === aid ? null : { jid, l, aid, tipo: "P", arr: 0, conv: false, sofreu: "" }; }
+export const faltaRapidaAberta = (jid, aid) => !!(rap && rap.jid === jid && rap.aid === aid);
+const estVazio = q => ({ q, quadra: { a: [], b: [] }, faltas: {}, ll: {}, eqQ: { a: {}, b: {} }, tec: { a: { C: 0, B: 0, D: 0 }, b: { C: 0, B: 0, D: 0 } }, tempos: { a: [], b: [] }, fora: {}, pend: null });
+const qDaFalta = (o, j) => (j.mesa && !semQuinteto(j) && j.mesa.q) || (o.periodo ? o.periodo() : (j.mesa && j.mesa.q) || "1Q");
+// quem pode cobrar: em quadra (mesa com quinteto) ou todos os aptos da equipe
+const cobradores = (o, est, l) => { const q = est.quadra[l] || []; if (q.length) return q; return [...(o.atletas[l] || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999)).filter(a => !est.fora[a.id]).map(a => a.id); };
+const nomeAtl = (o, id) => { for (const l of ["a", "b"]) { const a = (o.atletas[l] || []).find(x => x.id === id); if (a) return "nº " + (a.num ?? "–") + " " + a.nome; } return "?"; };
+
+export function faltaRapida(o, aid, l) {
+  const { h, j } = o, f = rap; if (!f) return null;
+  f.l = l;
+  const q = qDaFalta(o, j), est0 = estado(j), est = est0 ? { ...est0, q: semQuinteto(j) ? q : est0.q } : estVazio(q);
+  const sofre = outro(l), nomes = { a: o.nomeA, b: o.nomeB };
+  const comArr = ["P", "U", "D"].includes(f.tipo);
+  if (!comArr) { f.arr = 0; f.conv = false; }
+  const cons = consequencia(est, { tipo: f.tipo, l, arr: f.arr, conv: f.conv });
+  const op = cobradores(o, est, sofre);
+  if (!op.includes(f.sofreu)) f.sofreu = op[0] || "";
+  const fx = est.faltas[aid] || { n: 0 }, fe = faltasEquipe(est, l), novaFe = cons.fe ? fe + 1 : fe;
+  const avisos = [];
+  if (est.fora[aid]) avisos.push("Este atleta já está fora do jogo (" + est.fora[aid] + ").");
+  else if (fx.n + 1 >= 5) avisos.push("5ª falta: o atleta sai do jogo.");
+  { const x = { ...fx }; x[f.tipo] = (x[f.tipo] || 0) + 1; if (f.tipo === "D" || x.T >= 2 || x.U >= 2 || (x.T >= 1 && x.U >= 1)) avisos.push("DESQUALIFICADO: retirada imediata."); }
+  const w = h("div", { class: "t-frap" },
+    h("div", { class: "bq-tipos" }, ["P", "O", "T", "U", "D"].map(t => h("button", { type: "button", class: "bq-tipo t" + t, "aria-pressed": String(f.tipo === t), onclick: () => { f.tipo = t; o.render(); } }, TIPOS[t].rot))));
+  if (comArr) w.append(h("div", { class: "bq-tipos" }, [[0, false, "Sem arremesso"], [2, false, "Arremesso de 2 errado"], [3, false, "Arremesso de 3 errado"], [2, true, "Cesta de 2 + 1"], [3, true, "Cesta de 3 + 1"]].map(([a, c, t]) =>
+    h("button", { type: "button", class: "bq-tipo", "aria-pressed": String(f.arr === a && f.conv === c), onclick: () => { f.arr = a; f.conv = c; o.render(); } }, t))));
+  if (cons.ll || f.conv) w.append(h("label", { class: "t-lbl" }, f.conv ? "Quem fez a cesta (e cobra o lance livre) · " + nomes[sofre] : "Quem cobra os lances livres · " + nomes[sofre],
+    op.length ? h("select", { onchange: e => { f.sofreu = e.target.value; o.render(); } }, op.map(id => h("option", { value: id, selected: f.sofreu === id }, nomeAtl(o, id)))) : h("span", { class: "cap", text: "Cadastre os atletas da outra equipe." })));
+  w.append(h("p", { class: "cap t-frap-regra" }, cons.txt, " ", cons.fe ? "Falta de equipe nº " + novaFe + " no " + nomeQ(qFaltas(est.q)) + (novaFe >= 5 ? " (penalidade)." : ".") : "", avisos.map(a => h("b", { class: "bq-av", text: " ⚠ " + a }))));
+  w.append(h("div", { class: "t-linha" },
+    h("button", { type: "button", class: "danger", disabled: (cons.ll || f.conv) && !f.sofreu, onclick: () => {
+      if (!j.mesa) j.mesa = { q, ini: { a: [], b: [] }, salto: null, ev: [], pend: null };
+      const m = j.mesa, ev = { t: "f", l, quem: aid, tipo: f.tipo, arr: f.arr || 0, conv: !!f.conv, q, ll: cons.ll, sofreu: (cons.ll || f.conv) ? f.sofreu : null };
+      if (f.conv) ev.pts = f.arr;
+      m.ev.push(ev);
+      if (cons.ll) m.pend = { l: sofre, aid: f.sofreu, n: cons.ll, feitos: 0, motivo: TIPOS[f.tipo].rot + " de " + nomeAtl(o, aid), k: m.ev.length - 1,
+        depois: cons.posse ? "Posse de bola para " + nomes[cons.posse] + "." : f.tipo === "T" ? "O jogo recomeça com quem tinha a bola." : "" };
+      if (o.cron && o.cron.rodando) pararRelogios(o);
+      o.toast(TIPOS[f.tipo].rot + " de " + nomeAtl(o, aid) + " registrada (" + (fx.n + 1) + "ª falta)." + (cons.ll ? " " + cons.ll + " lance(s) livre(s): marque logo acima da lista." : "") + (avisos.length ? " " + avisos.join(" ") : ""));
+      const conv = f.conv, sof = f.sofreu, arr = f.arr; rap = null;
+      if (conv) o.pontoAtleta(sof, arr); else o.salvar();
+    } }, "Registrar falta"),
+    h("button", { type: "button", class: "ghost t-mini", onclick: () => { rap = null; o.render(); } }, "Cancelar")));
+  return w;
+}
+
+// lances livres pendentes, logo acima da lista de atletas
+export function llPendente(o) {
+  const { h, j } = o, m = j.mesa; if (!m || !m.pend) return null;
+  const p = m.pend, est = estado(j) || estVazio(m.q), op = cobradores(o, est, p.l);
+  return h("div", { class: "bq-ll t-frap-ll", role: "status" },
+    h("b", { text: "Lance livre " + (p.feitos + 1) + " de " + p.n + " · " + nomeAtl(o, p.aid) + " (" + (p.l === "a" ? o.nomeA : o.nomeB) + ")" }),
+    p.motivo && h("span", { class: "cap", text: p.motivo }),
+    h("div", { class: "t-linha" },
+      h("button", { type: "button", class: "bq-llbtn ok", onclick: () => cobrar(o, true) }, "✓ Convertido"),
+      h("button", { type: "button", class: "bq-llbtn erro", onclick: () => cobrar(o, false) }, "✗ Errou")),
+    op.length > 1 && h("label", { class: "t-lbl" }, "Quem cobra", h("select", { onchange: e => { m.pend.aid = e.target.value; o.salvar(); } }, op.map(id => h("option", { value: id, selected: id === p.aid }, nomeAtl(o, id))))),
+    h("button", { type: "button", class: "ghost t-mini", onclick: () => { m.pend = null; o.toast("Lances livres cancelados."); o.salvar(); } }, "Cancelar lances livres"));
+}
+
+// modo corrigir: tira a última falta do atleta (e os lances livres ainda não cobrados dela)
+export function tirarFalta(o, aid) {
+  const m = o.j.mesa, ev = (m && m.ev) || [];
+  let k = -1; for (let i = ev.length - 1; i >= 0; i--) if (ev[i] && ev[i].t === "f" && ev[i].quem === aid) { k = i; break; }
+  if (k < 0) { o.toast("Este atleta não tem falta marcada."); return; }
+  const e = ev.splice(k, 1)[0];
+  if (m.pend) { if (m.pend.k === k) m.pend = null; else if (m.pend.k > k) m.pend.k--; }
+  if (e.dupla) { const i = ev.findIndex((x, n) => n >= k - 1 && x && x.t === "f" && x.quem === e.dupla && x.dupla === aid); if (i >= 0) ev.splice(i, 1); }
+  o.toast("Falta tirada: " + TIPOS[e.tipo].rot.toLowerCase() + " de " + nomeAtl(o, aid) + ".");
+  if (e.pts && e.sofreu) o.pontoAtleta(e.sofreu, -e.pts); else o.salvar();
 }
 
 // bolinhas de falta para a lista de atletas da súmula
