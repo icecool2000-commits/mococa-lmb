@@ -207,7 +207,7 @@ export function folha(o) {
   if (vivo) barra.append(h("div", { class: "fb-tabs", role: "group", "aria-label": "Período" }, [...PER, ...per.filter(ehOT)].map(q => h("button", { type: "button", "aria-pressed": String(q === qAtual), onclick: () => o.acoes.periodo(q) }, NOMES_TAB[q] || "OT" + q.slice(1))),
     !per.some(ehOT) && h("button", { type: "button", title: "Abrir prorrogação", onclick: () => o.acoes.periodo("P1") }, "OT")));
   barra.append(h("button", { type: "button", class: "ghost t-mini", "aria-label": "Diminuir", onclick: () => { zoom = Math.max(0.35, zoom - 0.1); aplicarZoom(); } }, "−"), h("button", { type: "button", class: "ghost t-mini", "aria-label": "Aumentar", onclick: () => { zoom = Math.min(2, zoom + 0.1); aplicarZoom(); } }, "+"),
-    vivo && (j.marc || []).length ? h("button", { type: "button", class: "ghost t-mini", onclick: () => o.acoes.desfazer() }, "↶ Desfazer última cesta") : null);
+    ...(vivo && (j.marc || []).length ? [h("button", { type: "button", class: "ghost t-mini", onclick: () => o.acoes.desfazer() }, "↶ Desfazer última cesta")] : []));
   if (vivo) wrap.append(h("p", { class: "cap", text: "Toque no próximo número do placar corrido para marcar uma cesta, na casa de falta do atleta para a falta, em “Player in” para titular/entrou e na casa de tempo para pedido de tempo. Tudo vai para a mesma mesa do app (live, cards e estatísticas)." }));
   aplicarZoom();
   wrap.append(barra, h("div", { class: "fb-rolo" }, sheet));
