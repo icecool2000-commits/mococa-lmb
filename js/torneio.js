@@ -1172,6 +1172,9 @@ export function montarTorneio(ctx) {
     if (!outros.length) return null;
     return h("p", { class: "t-uso info", text: "👥 Marcando junto nesta súmula agora: " + outros.map(([, v]) => v.por || "editor").join(", ") + ". Tudo o que cada um marca entra para todos, sem apagar o do outro." }); };
   let modoCorrigir = false, ladoSel = "a", somaPlacar = true, periodoSel = null, ordemQuadra = true;
+  // atletas das duas equipes lado a lado na súmula (padrão no basquete; preferência guardada no aparelho)
+  const ladoALado = () => { try { const v = localStorage.getItem("t-lado-a-lado"); return v == null ? !BIR : v === "1"; } catch (e) { return !BIR; } };
+  const definirLadoALado = v => { try { localStorage.setItem("t-lado-a-lado", v ? "1" : "0"); } catch (e) {} };
   /* ---------- cronômetro compartilhado ----------
      O tempo NÃO conta neste aparelho: fica no jogo (j.mesa.rel = { rest, rod, p, em }). Parado = guarda o valor; rodando = guarda
      o valor e a hora em que começou, e cada tela (súmula em qualquer aparelho, Ao vivo, placar da live) calcula pelo relógio.
@@ -1341,45 +1344,52 @@ export function montarTorneio(ctx) {
     else if (!fim && !j.wo) painel.append(painelDivulgacaoJogo(j));
     const painelApp = FIBA ? h("div") : painel;
     BIR ? sumulaBiribol(painelApp, j, ed, fim) : sumulaBasquete(painelApp, j, ed, fim);
-    // atletas
-    painelApp.append(h("div", { class: "chips t-lados" }, ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(ladoSel === l), onclick: () => { ladoSel = l; render(); } }, eqTag(j[l])))));
-    const eq = eqDe(j[ladoSel]);
-    const quadraL = oMesa ? BQ.emQuadra(j, ladoSel) : null;
-    const ats = [...((eq && eq.atletas) || [])].sort((x, y) => (quadraL && ordemQuadra ? (quadraL.includes(y.id) - quadraL.includes(x.id)) : 0) || (x.num ?? 999) - (y.num ?? 999));
-    if (eq && (eq.tecnico || eq.capitao)) { const cp = (eq.atletas || []).find(a => a.id === eq.capitao);
-      painelApp.append(h("p", { class: "cap t-comissao", text: [eq.tecnico && "Técnico: " + eq.tecnico, cp && "Capitão: nº " + (cp.num ?? "–") + " " + cp.nome].filter(Boolean).join(" · ") })); }
-    const cartoes = aid => (j.sancoes || []).filter(x => x.quem === aid && (x.tipo === "amarelo" || x.tipo === "vermelho" || x.tipo === "desq")).flatMap(x => x.tipo === "desq" ? ["amarelo", "vermelho"] : [x.tipo]);
+    // atletas: as duas equipes lado a lado (basquete, padrão) ou uma por vez
+    const LADO = ladoALado(), cartoes = aid => (j.sancoes || []).filter(x => x.quem === aid && (x.tipo === "amarelo" || x.tipo === "vermelho" || x.tipo === "desq")).flatMap(x => x.tipo === "desq" ? ["amarelo", "vermelho"] : [x.tipo]);
     const TIT_C = { amarelo: "Cartão amarelo", vermelho: LIGA_CART ? "Cartão vermelho (fora do set)" : "Cartão vermelho (expulso)" };
     const st = aid => j.stats[aid] || { p: 0, b: 0, as: 0 };
+    const temQuadra = oMesa && ["a", "b"].some(l => BQ.emQuadra(j, l));
+    painelApp.append(h("div", { class: "chips t-lados" },
+      h("button", { type: "button", "aria-pressed": String(LADO), title: "As duas equipes ao mesmo tempo", onclick: () => { definirLadoALado(true); render(); } }, "◫ Lado a lado"),
+      ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(!LADO && ladoSel === l), onclick: () => { definirLadoALado(false); ladoSel = l; render(); } }, eqTag(j[l])))));
     const top = maiorPontuador(j);
     if (top) painelApp.append(h("p", { class: "t-cest", text: (BIR ? "Maior pontuador" : "Cestinha") + ": " + top.nome + " (" + top.p + " pts)" }));
     if (ed && !fim) painelApp.append(h("div", { class: "t-linha t-opts" },
       h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: modoCorrigir, onchange: e => { modoCorrigir = e.target.checked; render(); } }), "Modo corrigir (−)"),
       BIR && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: somaPlacar, onchange: e => { somaPlacar = e.target.checked; render(); } }), "Ponto do atleta soma no placar"),
-      oMesa && quadraL && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: ordemQuadra, onchange: e => { ordemQuadra = e.target.checked; render(); } }), "Em quadra primeiro")));
-    const lista = h("div", { class: "t-satl" });
-    if (!ats.length) lista.append(h("p", { class: "cap", text: "Cadastre os atletas na aba Equipes para marcar pontos, " + (BIR ? "bloqueios" : "tocos") + " e assistências." }));
-    ats.forEach(a => {
-      const s = st(a.id);
-      const btn = (rot, fn, cls) => h("button", { type: "button", class: "t-sb " + (cls || ""), disabled: !ed || fim, onclick: fn }, modoCorrigir ? rot.replace("+", "−") : rot);
-      lista.append(h("div", { class: "t-sa" + (quadraL && quadraL.includes(a.id) ? " em-quadra" : "") },
-        h("div", { class: "t-sanome" }, h("span", { class: "t-camisa", text: a.num ?? "–" }), h("span", { text: a.nome }), eq.capitao === a.id && h("span", { class: "t-capbadge", title: "Capitão", text: "C" }),
-          cartoes(a.id).map(t => h("span", { class: "t-cartao " + t, title: TIT_C[t] })), MESA && j.mesa && BQ.marcadorFaltas(h, j, a.id),
-          LIGA_CART && (R.desqualificadoFora(a.id) || (j.sancoes || []).some(x => x.tipo === "desq" && x.quem === a.id)) && h("span", { class: "t-fora", title: "Amarelo + vermelho juntos: só volta na próxima etapa", text: "fora da etapa" })),
-        h("div", { class: "t-sanum" }, h("span", null, h("b", { text: s.p }), " pts"), h("span", null, h("b", { text: s.b }), BIR ? " blq" : " toco"), h("span", null, h("b", { text: s.as }), " ast")),
-        !BIR && h("div", { class: "t-cestas", title: "Cestas de 3, cestas de 2 e lances livres convertidos" },
-          h("span", { class: "c3" }, h("b", { text: s.c3 || 0 }), " de 3"), h("span", { class: "c2" }, h("b", { text: s.c2 || 0 }), " de 2"),
-          h("span", { class: "c1" }, h("b", { text: s.c1 || 0 }), " LL" + (MESA && j.mesa ? (() => { const e = BQ.estado(j), x = e && e.ll[a.id]; return x ? " (" + x.c + "/" + x.t + ")" : ""; })() : ""))),
-        ed && !fim && h("div", { class: "t-sabtns" },
-          BIR ? btn("+Ponto", () => marcarPonto(a.id, 1)) : [btn("+1", () => marcarPonto(a.id, 1)), btn("+2", () => marcarPonto(a.id, 2)), btn("+3", () => marcarPonto(a.id, 3))],
-          btn(BIR ? "+Bloq" : "+Toco", () => marcarStat(a.id, "b"), "sec"), btn("+Assist", () => marcarStat(a.id, "as"), "sec"),
-          oMesa && btn("+Falta", () => { if (modoCorrigir) BQ.tirarFalta(oMesa, a.id); else { BQ.abrirFaltaRapida(j.id, ladoSel, a.id); render(); } }, "falta" + (BQ.faltaRapidaAberta(j.id, a.id) ? " aberta" : "")),
-          oMesa && BQ.botaoSub(oMesa, a.id, ladoSel)),
-        ed && !fim && oMesa && BQ.faltaRapidaAberta(j.id, a.id) && BQ.faltaRapida(oMesa, a.id, ladoSel),
-        ed && !fim && oMesa && BQ.painelSub(oMesa, a.id, ladoSel)));
-    });
-    if (ed && !fim && oMesa) { const llp = BQ.llPendente(oMesa); if (llp) lista.prepend(llp); }
-    painelApp.append(lista);
+      temQuadra && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: ordemQuadra, onchange: e => { ordemQuadra = e.target.checked; render(); } }), "Em quadra primeiro")));
+    const listaDe = l => {
+      const eq = eqDe(j[l]), quadraL = oMesa ? BQ.emQuadra(j, l) : null, r0 = res(j);
+      const ats = [...((eq && eq.atletas) || [])].sort((x, y) => (quadraL && ordemQuadra ? (quadraL.includes(y.id) - quadraL.includes(x.id)) : 0) || (x.num ?? 999) - (y.num ?? 999));
+      const lista = h("div", { class: "t-satl" + (LADO ? " t-satl-col" : ""), style: LADO ? "--c:" + BQ.CORES[l].c : null });
+      if (LADO) lista.append(h("div", { class: "t-satl-cab" }, eqTag(j[l]), h("b", { text: BIR ? (l === "a" ? r0.sa : r0.sb) : (l === "a" ? r0.pa : r0.pb) })));
+      if (eq && (eq.tecnico || eq.capitao)) { const cp = (eq.atletas || []).find(a => a.id === eq.capitao);
+        lista.append(h("p", { class: "cap t-comissao", text: [eq.tecnico && "Técnico: " + eq.tecnico, cp && "Capitão: nº " + (cp.num ?? "–") + " " + cp.nome].filter(Boolean).join(" · ") })); }
+      if (!ats.length) lista.append(h("p", { class: "cap", text: "Cadastre os atletas na aba Equipes para marcar pontos, " + (BIR ? "bloqueios" : "tocos") + " e assistências." }));
+      ats.forEach(a => {
+        const s = st(a.id);
+        const btn = (rot, fn, cls, curto) => h("button", { type: "button", class: "t-sb " + (cls || ""), disabled: !ed || fim, title: rot.replace("+", ""), onclick: fn }, (modoCorrigir ? (LADO && curto ? "−" + curto : rot.replace("+", "−")) : (LADO && curto ? curto : rot)));
+        lista.append(h("div", { class: "t-sa" + (quadraL && quadraL.includes(a.id) ? " em-quadra" : "") },
+          h("div", { class: "t-sanome" }, h("span", { class: "t-camisa", text: a.num ?? "–" }), h("span", { class: "t-sanm", text: a.nome }), eq.capitao === a.id && h("span", { class: "t-capbadge", title: "Capitão", text: "C" }),
+            cartoes(a.id).map(t => h("span", { class: "t-cartao " + t, title: TIT_C[t] })), MESA && j.mesa && BQ.marcadorFaltas(h, j, a.id),
+            LIGA_CART && (R.desqualificadoFora(a.id) || (j.sancoes || []).some(x => x.tipo === "desq" && x.quem === a.id)) && h("span", { class: "t-fora", title: "Amarelo + vermelho juntos: só volta na próxima etapa", text: "fora da etapa" })),
+          h("div", { class: "t-sanum" }, h("span", null, h("b", { text: s.p }), " pts"), h("span", null, h("b", { text: s.b }), BIR ? " blq" : " toco"), h("span", null, h("b", { text: s.as }), " ast")),
+          !BIR && h("div", { class: "t-cestas", title: "Cestas de 3, cestas de 2 e lances livres convertidos" },
+            h("span", { class: "c3" }, h("b", { text: s.c3 || 0 }), " de 3"), h("span", { class: "c2" }, h("b", { text: s.c2 || 0 }), " de 2"),
+            h("span", { class: "c1" }, h("b", { text: s.c1 || 0 }), " LL" + (MESA && j.mesa ? (() => { const e = BQ.estado(j), x = e && e.ll[a.id]; return x ? " (" + x.c + "/" + x.t + ")" : ""; })() : ""))),
+          ed && !fim && h("div", { class: "t-sabtns" },
+            BIR ? btn("+Ponto", () => marcarPonto(a.id, 1), "", "+Pto") : [btn("+1", () => marcarPonto(a.id, 1)), btn("+2", () => marcarPonto(a.id, 2)), btn("+3", () => marcarPonto(a.id, 3))],
+            btn(BIR ? "+Bloq" : "+Toco", () => marcarStat(a.id, "b"), "sec", BIR ? "Blq" : "Toco"), btn("+Assist", () => marcarStat(a.id, "as"), "sec", "Ast"),
+            oMesa && btn("+Falta", () => { if (modoCorrigir) BQ.tirarFalta(oMesa, a.id); else { BQ.abrirFaltaRapida(j.id, l, a.id); render(); } }, "falta" + (BQ.faltaRapidaAberta(j.id, a.id) ? " aberta" : ""), "Falta"),
+            oMesa && BQ.botaoSub(oMesa, a.id, l)),
+          ed && !fim && oMesa && BQ.faltaRapidaAberta(j.id, a.id) && BQ.faltaRapida(oMesa, a.id, l),
+          ed && !fim && oMesa && BQ.painelSub(oMesa, a.id, l)));
+      });
+      return lista;
+    };
+    const llp = ed && !fim && oMesa ? BQ.llPendente(oMesa) : null;
+    if (llp) painelApp.append(llp);
+    painelApp.append(LADO ? h("div", { class: "t-duas" }, listaDe("a"), listaDe("b")) : listaDe(ladoSel));
     if (ed) painel.append(h("div", { class: "t-linha t-sum-fim" },
       fim ? h("button", { type: "button", class: "ghost", onclick: () => { j.status = "andamento"; j.venc = null; salvarSumula(true); } }, "Reabrir jogo")
         : !BIR && h("button", { type: "button", onclick: () => encerrarBasquete(j) }, "Encerrar jogo")));
