@@ -87,7 +87,7 @@ export function montarTorneio(ctx) {
   const SERIES_OK = !!ctx.formatoSeries;
   // aba "Estatísticas por Equipe" (ctx.statsEquipe): escolhe torneio (ou todos) e equipe
   let EQ = null;
-  if (ctx.statsEquipe) setTimeout(() => { EQ = montarEstatEquipe({ db, fs: ctx.fs, esporte, fontes: [[col, "Este app"]], marca: ctx.marca, toast, render, X, torneioAtual: () => T && T.id, titulo: "Estatísticas por equipe" }); render(); }, 0);
+  if (ctx.statsEquipe !== false) setTimeout(() => { EQ = montarEstatEquipe({ db, fs: ctx.fs, esporte, fontes: [[col, "Este app"]], marca: ctx.marca, toast, render, X, torneioAtual: () => T && T.id, titulo: "Estatísticas por equipe", tituloAtleta: "Estatísticas do jogador" }); render(); }, 0);
   const ROD = !!ctx.rodizio && esporte === "biribol"; // rodízio dos jogadores na súmula (Liga)
   const MESA = !!ctx.mesaBasquete && esporte !== "biribol"; // mesa do basquete: quinteto, faltas, lances livres, tempos, posse (FIBA)
   C.definirRegra({ pontosSets: !!ctx.pontosSets });
@@ -153,7 +153,7 @@ export function montarTorneio(ctx) {
       return;
     }
     const vivo = AV && AV.estado() && AV.estado().aoVivo;
-    const abas = [["geral", "Torneio"], ["equipes", "Equipes"], ["chaves", "Chaves e jogos"], ["stats", ctx.rotuloStats || "Estatísticas"], ...(EQ ? [["equipe", "Estatísticas por Equipe"]] : []), ...(MID ? [["midias", "Mídias"]] : []), ...(AV ? [["aovivo", vivo ? "● Ao vivo" : "Ao vivo"]] : [])];
+    const abas = [["geral", "Torneio"], ["equipes", "Equipes"], ["chaves", "Chaves e jogos"], ["stats", ctx.rotuloStats || "Estatísticas"], ...(EQ ? [["equipe", "Equipe / Jogador"]] : []), ...(MID ? [["midias", "Mídias"]] : []), ...(AV ? [["aovivo", vivo ? "● Ao vivo" : "Ao vivo"]] : [])];
     root.append(h("div", { class: "t-abas" + (abas.length > 5 ? " t-abas6" : ""), role: "tablist" }, abas.map(([k, t]) =>
       h("button", { type: "button", role: "tab", class: k === "aovivo" && vivo ? "t-aba-vivo" : null, "aria-selected": String(aba === k), onclick: () => { aba = k; ls.set("aba", k); render(); } }, t))));
     const corpo = { geral: telaGeral, equipes: telaEquipes, chaves: telaChaves, stats: telaStats, equipe: EQ ? EQ.tela : null, midias: MID ? MID.tela : null, aovivo: AV ? AV.tela : null }[aba] || telaGeral;
@@ -1662,6 +1662,9 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
     const faseDe = C.faseEstat;
     const js = jogos.filter(j => !j.wo && j.status === "encerrado" && (filtroEtapa === "todas" || j.etapa === +filtroEtapa) && (filtroFase === "todas" || faseDe(j) === filtroFase));
     rel.sub = (filtroEtapa === "todas" ? "Todas as etapas" : (T.etapas[+filtroEtapa] || {}).nome) + " · " + (filtroFase === "todas" ? "todas as fases" : filtroFase);
+    if (EQ) w.append(h("div", { class: "t-linha eqx-atalho" }, h("span", { class: "cap", text: "Estatísticas individuais:" }),
+      h("button", { type: "button", class: "ghost t-mini", onclick: () => { EQ.abrir({ modo: "equipe", torneio: T.id }); aba = "equipe"; ls.set("aba", aba); render(); } }, "🛡 De uma equipe"),
+      h("button", { type: "button", class: "ghost t-mini", onclick: () => { EQ.abrir({ modo: "atleta", torneio: T.id }); aba = "equipe"; ls.set("aba", aba); render(); } }, "👤 De um jogador")));
     w.append(botoesRelatorio(rel, { toast, marca: marcaT(), X }));
     if (!js.length) { w.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "As estatísticas aparecem quando houver jogos encerrados." }))); }
     const sa = C.statsAtletas(js);

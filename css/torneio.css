@@ -620,3 +620,12 @@ html.tela-pc .t-duas{gap:14px}
 .bq-conf-eq{border-left:4px solid var(--c);padding-left:8px;font-size:.92em}
 .bq-conf-nome{font-weight:700}
 .bq-conf .t-mini{align-self:flex-start}
+.eqx-modo{display:flex;gap:6px;flex-wrap:wrap}
+.eqx-modo button{flex:1 1 140px}
+.eqx-barras{display:flex;flex-direction:column;gap:4px}
+.eqx-bar{display:grid;grid-template-columns:minmax(80px,32%) 1fr 34px;align-items:center;gap:8px;font-size:.88em}
+.eqx-bar-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eqx-bar-t{background:var(--soft);border-radius:6px;height:14px;overflow:hidden}
+.eqx-bar-t i{display:block;height:100%;border-radius:6px;background:var(--accent)}
+.eqx-bar-t i.d{opacity:.45}
+.eqx-bar b{text-align:right}

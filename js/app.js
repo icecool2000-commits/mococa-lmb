@@ -26,7 +26,7 @@ export function montarApp(ctx) {
   // torneios completos (mesmo módulo do app da Liga), guardados em mococa_torneios
   const torRoot = document.createElement("div"); torRoot.className = "t-col";
   const MARCA = { titulo: "Biribol Mococa na Liga", logo: "img/logo.jpg", escura: "#061535", cor: "#1a679f", destaque: "#e3b90f" };
-  const torneio = montarTorneio({ db, fs: { collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch }, esporte: "biribol", col: "mococa_torneios", maxAtletas: 8, toast,
+  const torneio = montarTorneio({ db, fs: { collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch }, esporte: "biribol", col: "mococa_torneios", statsEquipe: false, maxAtletas: 8, toast,
     root: torRoot, podeEditar, nomeDemo: "Liga Metropolitana (simulação)", formatoSeries: true, pontosSets: true, autor: ctx.autor,
     rodizio: true,
     cartoesLiga: true, // cartões pela regra da Liga (amarelo = ponto; vermelho = fora do set; amarelo+vermelho = fora da etapa)
@@ -92,7 +92,7 @@ export function montarApp(ctx) {
     else if (edPartida && podeEditar()) root.append(telaPartida());
     else if (edEtapa && podeEditar()) root.append(telaEtapa());
     else {
-      const abas = [["historia", "História"], ["proxima", "Próxima etapa"], ["torneios", "Torneios"], ["atletas", "Atletas"], ["stats", "Estatísticas Mococa"], ["equipes", "Estatísticas por Equipe"]];
+      const abas = [["historia", "História"], ["proxima", "Próxima etapa"], ["torneios", "Torneios"], ["atletas", "Atletas"], ["stats", "Estatísticas Mococa"], ["equipes", "Equipe / Jogador"]];
       root.append(h("nav", { class: "abas", role: "tablist" }, abas.map(([k, t]) => h("button", { type: "button", role: "tab", "aria-selected": String(aba === k), onclick: () => { aba = k; ls.set("aba", k); atlSel = null; render(); window.scrollTo(0, 0); } }, t))));
       const ts = temporadas();
       if (aba !== "proxima" && aba !== "torneios" && aba !== "equipes" && ts.length > 1) root.append(h("div", { class: "chips", "aria-label": "Temporada" },
