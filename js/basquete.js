@@ -251,24 +251,38 @@ export function painel(o) {
   const nm = id => { for (const l of ["a", "b"]) { const a = (o.atletas[l] || []).find(x => x.id === id); if (a) return "nº " + (a.num ?? "–") + " " + a.nome + (o.capitaes && o.capitaes[l] === id ? " (C)" : ""); } return "?"; };
   const est = estado(j);
   // ainda sem quinteto inicial (a mesa pode já existir só com faltas marcadas pela lista de atletas)
-  if (!est || semQuinteto(j)) {
-    if (!o.ed || o.fim) { w.append(h("p", { class: "cap", text: "A mesa (quinteto, faltas, tempos e posse) não foi usada neste jogo." })); return w; }
-    if (!iniF || iniF.jid !== j.id) iniF = { jid: j.id, a: atl("a").slice(0, 5).map(x => x.id), b: atl("b").slice(0, 5).map(x => x.id), salto: "" };
+  if (!est || semQuinteto(j) || antesDoSalto(j)) {
+    if (!o.ed || o.fim) { w.append(h("p", { class: "cap", text: est && !semQuinteto(j) ? "Titulares confirmados. Aguardando a bola ao alto." : "A mesa (quinteto, faltas, tempos e posse) não foi usada neste jogo." })); return w; }
+    const salvoIni = l => ((j.mesa && j.mesa.ini && j.mesa.ini[l]) || []).slice(0, 5);
+    if (!iniF || iniF.jid !== j.id) iniF = { jid: j.id, a: salvoIni("a").length ? salvoIni("a") : atl("a").slice(0, 5).map(x => x.id), b: salvoIni("b").length ? salvoIni("b") : atl("b").slice(0, 5).map(x => x.id), salto: "", editar: false };
     const okN = ["a", "b"].every(l => iniF[l].length === 5);
+    const conf = !!(j.mesa && j.mesa.iniOk && ["a", "b"].every(l => salvoIni(l).length === 5)) && !iniF.editar;
+    const igual = l => salvoIni(l).length === iniF[l].length && iniF[l].every(id => salvoIni(l).includes(id));
+    const confirmar = () => {
+      const ant = j.mesa;
+      j.mesa = { q: (ant && ant.q) || "1Q", ini: { a: [...iniF.a], b: [...iniF.b] }, salto: null, ev: (ant && ant.ev) || [], pend: (ant && ant.pend) || null, iniOk: true, ...(ant && ant.rel ? { rel: ant.rel } : {}) };
+      iniF.editar = false; o.toast("Titulares confirmados. Falta só marcar quem ganhou a bola ao alto."); o.salvar();
+    };
     if (est && (j.mesa.ev || []).length) w.append(h("p", { class: "cap", text: "Já há " + j.mesa.ev.filter(e => e && e.t === "f").length + " falta(s) marcada(s) pela lista de atletas. Marcando o quinteto, a mesa completa (quadra, tempos, substituições, posse) passa a valer e as faltas continuam." }));
     w.append(h("p", { class: "cap", text: "Antes da bola ao alto: marque os 5 titulares de cada equipe e quem ganhou a bola ao alto. A partir daí a mesa controla faltas, lances livres, tempos, substituições e a posse alternada." }));
-    ["a", "b"].forEach(l => w.append(h("div", { class: "bq-ini", style: "--c:" + CORES[l].c },
+    if (conf) {
+      w.append(h("div", { class: "bq-conf" }, h("b", { text: "✓ Titulares confirmados" }),
+        ...["a", "b"].map(l => h("div", { class: "bq-conf-eq", style: "--c:" + CORES[l].c }, h("span", { class: "bq-conf-nome", text: nomes[l] + ": " }), salvoIni(l).map(nm).join(" · "))),
+        h("button", { type: "button", class: "ghost t-mini", onclick: () => { iniF.editar = true; o.render(); } }, "Alterar titulares")));
+    } else ["a", "b"].forEach(l => w.append(h("div", { class: "bq-ini", style: "--c:" + CORES[l].c },
       h("b", { text: nomes[l] + " · titulares (" + iniF[l].length + "/5)" }),
       atl(l).length < 5 ? h("p", { class: "cap", text: "Cadastre pelo menos 5 atletas desta equipe na aba Equipes." }) :
       h("div", { class: "bq-chips" }, atl(l).map(a => h("button", { type: "button", class: "bq-chip", "aria-pressed": String(iniF[l].includes(a.id)), onclick: () => {
         const i = iniF[l].indexOf(a.id); if (i >= 0) iniF[l].splice(i, 1); else if (iniF[l].length < 5) iniF[l].push(a.id); else o.toast("Já são 5 titulares: desmarque um antes.");
         o.render(); } }, h("b", { text: a.num ?? "–" }), " " + a.nome))))));
+    if (!conf) w.append(h("button", { type: "button", class: (j.mesa && j.mesa.iniOk && ["a", "b"].every(igual)) ? "ghost" : null, disabled: !okN, onclick: confirmar },
+        okN ? "✓ Confirmar titulares (antes da bola ao alto)" : "Marque 5 titulares em cada equipe para confirmar"));
     w.append(h("span", { class: "t-sub", text: "Quem ganhou a bola ao alto?" }),
       h("div", { class: "chips" }, ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(iniF.salto === l), onclick: () => { iniF.salto = l; o.render(); } }, nomes[l]))),
       h("button", { type: "button", disabled: !okN || !iniF.salto, onclick: () => {
         const ant = j.mesa;
-        j.mesa = { q: (ant && ant.q) || "1Q", ini: { a: [...iniF.a], b: [...iniF.b] }, salto: iniF.salto, ev: (ant && ant.ev) || [], pend: (ant && ant.pend) || null };
-        iniF = null; if (!ant || !ant.rel) { o.cron.definir(duracaoQ(j.mesa.q)); } if (!ant) o.irPeriodo("1Q"); o.toast("Mesa pronta. A seta de posse alternada fica com " + nomes[outro(j.mesa.salto)] + "."); o.salvar();
+        j.mesa = { q: (ant && ant.q) || "1Q", ini: { a: [...iniF.a], b: [...iniF.b] }, salto: iniF.salto, ev: (ant && ant.ev) || [], pend: (ant && ant.pend) || null, iniOk: true, ...(ant && ant.rel ? { rel: ant.rel } : {}) };
+        iniF = null; if (!ant || !ant.rel) { o.cron.definir(duracaoQ(j.mesa.q)); } if (!ant || !ant.salto) o.irPeriodo(j.mesa.q || "1Q"); o.toast("Mesa pronta. A seta de posse alternada fica com " + nomes[outro(j.mesa.salto)] + "."); o.salvar();
       } }, "Começar o jogo"));
     return w;
   }
@@ -472,6 +486,10 @@ function desfazer(o) {
 
 /* ---------- falta rápida pela lista de atletas da súmula (ao lado do +1/+2/+3) ---------- */
 // mesa criada só com faltas (sem quinteto): conta faltas de atleta/equipe, lances livres e penalidade normalmente
+// jogo já começou (pontos, cestas ou lances da mesa)
+const jogoComecou = j => !!((j.marc && j.marc.length) || (j.periodos || []).some(p => (p.a || 0) + (p.b || 0) > 0) || (j.mesa && (j.mesa.ev || []).length));
+// quinteto marcado/confirmado mas a bola ao alto ainda não foi marcada (e nada aconteceu no jogo)
+const antesDoSalto = j => !!(j.mesa && !j.mesa.salto && !jogoComecou(j));
 const semQuinteto = j => !!(j.mesa && !((j.mesa.ini && j.mesa.ini.a) || []).length && !((j.mesa.ini && j.mesa.ini.b) || []).length);
 let rap = null;
 export function abrirFaltaRapida(jid, l, aid) { rap = rap && rap.jid === jid && rap.aid === aid ? null : { jid, l, aid, tipo: "P", arr: 0, conv: false, sofreu: "" }; }
@@ -559,7 +577,9 @@ export function botaoSub(o, aid, l, cls) {
   const { h, j } = o, est = estado(j), q = est ? est.quadra[l] || [] : [], dentro = q.includes(aid);
   const temSub = !!(j.mesa && (j.mesa.ev || []).some(e => e && e.t === "s" && e.l === l));
   // jogo já começou (pontos, faltas ou lances) = não é mais hora de marcar titular, mesmo com menos de 5 no quinteto
-  const comecou = !!((j.marc && j.marc.length) || (j.periodos || []).some(p => (p.a || 0) + (p.b || 0) > 0) || (j.mesa && (j.mesa.ev || []).length));
+  const comecou = jogoComecou(j);
+  // titulares já confirmados na Mesa e bola ainda não subiu: nada de "☐ Titular" na lista (troca pelo "Alterar titulares" da Mesa)
+  if (!comecou && j.mesa && j.mesa.iniOk && !j.mesa.salto && ["a", "b"].every(x => ((j.mesa.ini && j.mesa.ini[x]) || []).length === 5)) return null;
   if (q.length < 5 && !temSub && !comecou) // montando o quinteto pela lista
     return h("button", { type: "button", class: "t-sb sub" + (dentro ? " dentro" : "") + (cls ? " " + cls : ""), title: "Titular (começa em quadra)", onclick: () => {
       if (!j.mesa) j.mesa = { q: o.periodo ? o.periodo() : "1Q", ini: { a: [], b: [] }, salto: null, ev: [], pend: null };

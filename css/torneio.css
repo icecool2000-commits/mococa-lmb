@@ -616,3 +616,7 @@ html.tela-pc .t-duas{gap:14px}
 .t-det-atl[open] > summary{margin-bottom:10px}
 .t-live{border-left:4px solid #e0412f}
 .t-live h3{margin:0 0 4px}
+.bq-conf{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid #3f9a3c;border-radius:12px;background:rgba(63,154,60,.12);margin:6px 0}
+.bq-conf-eq{border-left:4px solid var(--c);padding-left:8px;font-size:.92em}
+.bq-conf-nome{font-weight:700}
+.bq-conf .t-mini{align-self:flex-start}

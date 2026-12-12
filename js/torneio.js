@@ -1557,7 +1557,9 @@ export function montarTorneio(ctx) {
     return true;
   }
   const setFechado = (s, i) => C.setFechado(s.a || 0, s.b || 0, i);
-  const ultimoPeriodo = j => j.periodos[j.periodos.length - 1].n;
+  // período atual quando a mesa ainda não diz: prorrogação/bola de ouro criada = ela; senão o último com pontos; jogo sem pontos = 1º quarto
+const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return "1Q"; const u = ps[ps.length - 1]; if (/^(P|BO)/.test(u.n)) return u.n;
+    let k = 0; ps.forEach((p, i) => { if ((p.a || 0) + (p.b || 0) > 0) k = i; }); return ps[k].n; };
 
   function sumulaBiribol(painel, j, ed, fim) {
     const ia = j.sets.length - 1;
