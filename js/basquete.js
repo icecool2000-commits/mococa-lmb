@@ -57,7 +57,7 @@ export function estado(j) {
       const x = F(e.quem); x[e.tipo] = (x[e.tipo] || 0) + 1; x.n++;
       const qk = qFaltas(e.q); eqQ[e.l][qk] = (eqQ[e.l][qk] || 0) + 1;
     } else if (e.t === "ll") { const x = ll[e.aid] || (ll[e.aid] = { c: 0, t: 0 }); x.t++; if (e.ok) x.c++; }
-    else if (e.t === "s") { const i = quadra[e.l].indexOf(e.sai); if (i >= 0) quadra[e.l][i] = e.entra; }
+    else if (e.t === "s") { const i = e.sai ? quadra[e.l].indexOf(e.sai) : -1; if (i >= 0) quadra[e.l][i] = e.entra; else if (!e.sai && e.entra && !quadra[e.l].includes(e.entra) && quadra[e.l].length < 5) quadra[e.l].push(e.entra); }
     else if (e.t === "to") tempos[e.l].push(e);
     else if (e.t === "pos") seta = outro(e.l);
   });
@@ -433,7 +433,7 @@ let fEdit = null, lancesAbertos = false;
 function listaLances(o, est, nm, nomes) {
   const { h, j } = o, m = j.mesa, ev = m.ev || [], ed = o.ed && !o.fim;
   const txt = e => e.t === "f" ? (e.quem === "tec" ? "Técnico" : e.quem === "banco" ? "Banco" : nm(e.quem)) + " · " + (e.dupla ? "falta dupla" : TIPOS[e.tipo].rot.toLowerCase()) + (e.arr ? (e.conv ? " (cesta de " + e.arr + " + 1)" : " (arremesso de " + e.arr + ")") : "") + (e.ll ? " · " + e.ll + " LL" : "")
-    : e.t === "ll" ? "Lance livre de " + nm(e.aid) + (e.ok ? " ✓" : " ✗") : e.t === "s" ? "Entra " + nm(e.entra) + ", sai " + nm(e.sai)
+    : e.t === "ll" ? "Lance livre de " + nm(e.aid) + (e.ok ? " ✓" : " ✗") : e.t === "s" ? "Entra " + nm(e.entra) + (e.sai ? ", sai " + nm(e.sai) : " (completou os 5)")
     : e.t === "to" ? "Tempo de " + nomes[e.l] : e.t === "pos" ? "Posse alternada para " + nomes[e.l] : "";
   const N = 40, ult = ev.slice(-N).map((e, i) => ({ e, k: ev.length - Math.min(N, ev.length) + i })).reverse();
   const w = h("details", { class: "bq-lances", open: lancesAbertos, ontoggle: e => { lancesAbertos = e.target.open; } }, h("summary", { text: "Lances da mesa (" + ev.length + ")" + (ed ? " · toque numa falta para corrigir o tipo" : "") }));
@@ -558,7 +558,9 @@ export const subRapidaAberta = (jid, aid) => !!(subR && subR.jid === jid && subR
 export function botaoSub(o, aid, l, cls) {
   const { h, j } = o, est = estado(j), q = est ? est.quadra[l] || [] : [], dentro = q.includes(aid);
   const temSub = !!(j.mesa && (j.mesa.ev || []).some(e => e && e.t === "s" && e.l === l));
-  if (q.length < 5 && !temSub) // montando o quinteto pela lista
+  // jogo já começou (pontos, faltas ou lances) = não é mais hora de marcar titular, mesmo com menos de 5 no quinteto
+  const comecou = !!((j.marc && j.marc.length) || (j.periodos || []).some(p => (p.a || 0) + (p.b || 0) > 0) || (j.mesa && (j.mesa.ev || []).length));
+  if (q.length < 5 && !temSub && !comecou) // montando o quinteto pela lista
     return h("button", { type: "button", class: "t-sb sub" + (dentro ? " dentro" : "") + (cls ? " " + cls : ""), title: "Titular (começa em quadra)", onclick: () => {
       if (!j.mesa) j.mesa = { q: o.periodo ? o.periodo() : "1Q", ini: { a: [], b: [] }, salto: null, ev: [], pend: null };
       const ini = j.mesa.ini[l] || (j.mesa.ini[l] = []), i = ini.indexOf(aid);
@@ -577,6 +579,7 @@ export function painelSub(o, aid, l) {
   const fx = id => (est.faltas[id] || {}).n || 0;
   const fazer = outro => {
     const sai = dentro ? aid : outro, entra = dentro ? outro : aid;
+    if (!sai && q.length >= 5) { o.toast("Já são 5 em quadra: escolha quem sai."); return; }
     if (est.fora[entra]) { o.toast(nomeAtl(o, entra) + " não pode voltar (" + est.fora[entra] + ")."); return; }
     j.mesa.ev.push({ t: "s", l, sai, entra, q: j.mesa.q || (o.periodo ? o.periodo() : "1Q") });
     subR = null; o.toast("Entra " + nomeAtl(o, entra) + ", sai " + nomeAtl(o, sai) + "."); o.salvar();
@@ -586,6 +589,7 @@ export function painelSub(o, aid, l) {
     op.length ? h("div", { class: "t-subch" }, op.map(a => h("button", { type: "button", class: "t-subc", disabled: dentro && !!est.fora[a.id], onclick: () => fazer(a.id) },
       h("b", { text: a.num ?? "–" }), " " + a.nome, h("small", { text: fx(a.id) ? " · " + fx(a.id) + "F" : "" }), est.fora[a.id] ? h("small", { text: " · " + est.fora[a.id] }) : null)))
       : h("p", { class: "cap", text: dentro ? "Ninguém no banco." : "Ninguém em quadra para sair." }),
+    !dentro && q.length < 5 ? h("button", { type: "button", class: "t-subc", onclick: () => fazer(null) }, "Só entrar (equipe com " + q.length + " em quadra)") : null,
     h("button", { type: "button", class: "ghost t-mini", onclick: () => { subR = null; o.render(); } }, "Cancelar"));
 }
 
