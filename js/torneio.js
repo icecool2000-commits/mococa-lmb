@@ -1204,7 +1204,7 @@ export function montarTorneio(ctx) {
   }
 
   // ---------- súmula FIBA e relato de ocorrências ----------
-  const verModelo = {}; let scoutAberto = false, assAberto = false; let detMesa = false;
+  const verModelo = {}; let scoutAberto = false, assAberto = false; let detMesa = false, detAtl = true;
   const tipoSum = j => verModelo[j.id] || j.tipoSumula || T.tipoSumula || "app";
   const eqObj = id => { const e = eqDe(id) || {}; return { nome: eqNome(id), atletas: e.atletas || [], tecnico: e.tecnico || "", capitao: e.capitao || null }; };
   const eqsOc = j => ({ a: { ...eqObj(j.a), atec: ((j.fiba || {}).atec || {}).a || "" }, b: { ...eqObj(j.b), atec: ((j.fiba || {}).atec || {}).b || "" } });
@@ -1323,6 +1323,9 @@ export function montarTorneio(ctx) {
       painel.append(FB.folha(dadosFiba(j, ed, fim)));
       if (mesaEl) painel.append(h("details", { class: "t-det-mesa", open: detMesa, ontoggle: e => { detMesa = e.target.open; } }, h("summary", { text: "Mesa completa (relógio, quinteto, faltas com lances livres, substituições, posse alternada)" }), mesaEl));
     } else if (mesaEl) painel.append(mesaEl);
+    // na súmula FIBA a marcação pelos atletas (as duas equipes lado a lado) fica logo abaixo da folha
+    const detAtletas = FIBA && ed && !fim ? h("details", { class: "card t-det-atl", open: detAtl, ontoggle: e => { detAtl = e.target.open; } }, h("summary", { text: "⛹ Marcar pelos atletas (pontos, tocos, assistências, faltas, substituições)" })) : null;
+    if (detAtletas) painel.append(detAtletas);
     if (!BIR && j.a && j.b && !j.wo) painel.append(OC.painel({ h, lista: () => j.ocorr || [], gravar: l => { j.ocorr = l; salvarSumula(true); }, eqs: eqsOc(j), ed: podeEditar(), toast, render,
       contexto: () => { const r = res(j); return { q: periodoSel || ultimoPeriodo(j), rel: pad(Math.floor(cron.rest / 60)) + ":" + pad(cron.rest % 60), placar: r.pa + " x " + r.pb }; },
       por: ctx.autor ? ctx.autor() || null : null, nomeQ: BQ.nomeQ, titulo: eqNome(j.a) + " x " + eqNome(j.b) + " · " + T.nome }));
@@ -1342,8 +1345,8 @@ export function montarTorneio(ctx) {
       h("small", { class: "cap", text: (j.lances || []).length ? (j.lances || []).length + " marcado(s) · vão para os melhores momentos da live" : "Toque logo depois de uma jogada bonita: ela vai para os melhores momentos da live." })));
     if (fim && !j.wo && j.a && j.b) painel.append(painelArtesJogo(j, ed));
     else if (!fim && !j.wo) painel.append(painelDivulgacaoJogo(j));
-    const painelApp = FIBA ? h("div") : painel;
-    BIR ? sumulaBiribol(painelApp, j, ed, fim) : sumulaBasquete(painelApp, j, ed, fim);
+    const painelSum = FIBA ? h("div") : painel, painelApp = detAtletas || painelSum;
+    BIR ? sumulaBiribol(painelSum, j, ed, fim) : sumulaBasquete(painelSum, j, ed, fim);
     // atletas: as duas equipes lado a lado (basquete, padrão) ou uma por vez
     const LADO = ladoALado(), cartoes = aid => (j.sancoes || []).filter(x => x.quem === aid && (x.tipo === "amarelo" || x.tipo === "vermelho" || x.tipo === "desq")).flatMap(x => x.tipo === "desq" ? ["amarelo", "vermelho"] : [x.tipo]);
     const TIT_C = { amarelo: "Cartão amarelo", vermelho: LIGA_CART ? "Cartão vermelho (fora do set)" : "Cartão vermelho (expulso)" };

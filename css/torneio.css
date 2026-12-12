@@ -611,3 +611,6 @@ td.t-am{color:#b38900;font-weight:700}td.t-vm{color:#e0282e;font-weight:700}
 .t-satl-col .t-subc{padding:8px 10px;font-size:13px}
 .t-satl-col .bq-mf{flex-basis:100%}
 html.tela-pc .t-duas{gap:14px}
+.t-det-atl{padding:10px}
+.t-det-atl > summary{font-weight:700;cursor:pointer}
+.t-det-atl[open] > summary{margin-bottom:10px}
