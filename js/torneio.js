@@ -1319,6 +1319,7 @@ export function montarTorneio(ctx) {
     const FIBA = !BIR && j.a && j.b && !j.wo && tipoSum(j) === "fiba";
     if (!BIR && j.a && j.b && !j.wo) painel.append(h("div", { class: "chips t-modelo" }, h("span", { class: "cap", text: "Modelo da súmula:" }),
       [["app", "Súmula do app"], ["fiba", "Oficial FIBA"]].map(([k, t]) => h("button", { type: "button", class: "ghost t-mini", "aria-pressed": String(tipoSum(j) === k), onclick: () => { if (ed) { j.tipoSumula = k; salvarSumula(true); } else { verModelo[j.id] = k; render(); } } }, t))));
+    if (ed && !fim && !j.wo && j.a && j.b && AV && AV.transmitirJogo) painel.append(cardLive(j, fechar));
     if (FIBA) {
       painel.append(FB.folha(dadosFiba(j, ed, fim)));
       if (mesaEl) painel.append(h("details", { class: "t-det-mesa", open: detMesa, ontoggle: e => { detMesa = e.target.open; } }, h("summary", { text: "Mesa completa (relógio, quinteto, faltas com lances livres, substituições, posse alternada)" }), mesaEl));
@@ -1397,6 +1398,23 @@ export function montarTorneio(ctx) {
       fim ? h("button", { type: "button", class: "ghost", onclick: () => { j.status = "andamento"; j.venc = null; salvarSumula(true); } }, "Reabrir jogo")
         : !BIR && h("button", { type: "button", onclick: () => encerrarBasquete(j) }, "Encerrar jogo")));
     return h("div", { class: "t-modal t-modal-sum" }, painel);
+  }
+
+  /* ---------- 📡 transmitir este jogo (antes da bola ao alto também) ---------- */
+  function cardLive(j, fechar) {
+    const txs = AV.transmissoes(), no = txs.filter(t => t.vivo && t.jogoId === j.id);
+    const irAoVivo = () => { fechar(); aba = "aovivo"; ls.set("aba", aba); render(); };
+    const vai = async t => {
+      try { await AV.transmitirJogo(T, j, t.n); toast((txs.length > 1 ? t.nome : "Transmissão") + " no ar com " + eqNome(j.a) + " x " + eqNome(j.b) + "."); render(); }
+      catch (e) { console.error(e); toast("Não deu para começar a transmissão. Verifique se você está logado como editor."); } };
+    const botao = t => { const outro = t.vivo && t.jogoId && t.jogoId !== j.id, rot = (outro ? "⇄ Trocar " : "▶ Começar ") + (txs.length > 1 ? t.nome : "a live") + (outro ? " para este jogo" : " com este jogo");
+      return h("button", { type: "button", class: outro || t.sim ? "ghost" : null, onclick: () => outro || t.sim ? perguntar((t.sim ? t.nome + " está com uma simulação no ar." : t.nome + " está no ar com outro jogo.") + " Passar para " + eqNome(j.a) + " x " + eqNome(j.b) + "?", () => vai(t), "Passar") : vai(t) }, rot); };
+    return h("div", { class: "card t-live" },
+      h("h3", { text: no.length ? "📡 Este jogo está no ar" : "📡 Transmissão ao vivo" }),
+      no.length ? h("p", { class: "cap", text: no.map(t => t.nome).join(", ") + ": placar, quadra e cards já seguem esta súmula. Pode mandar os cards antes da bola ao alto." })
+        : h("p", { class: "cap", text: "Comece a live agora, antes da bola ao alto: o placar fica 0 x 0 e você já manda os cards (VS das equipes, capitães, jogadores) pela aba Ao vivo." }),
+      h("div", { class: "t-linha" }, txs.filter(t => !(t.vivo && t.jogoId === j.id)).map(botao),
+        h("button", { type: "button", class: "ghost", onclick: irAoVivo }, "Abrir Ao vivo (cards e link do placar)")));
   }
 
   /* ---------- ⭐ lance bom e artes para as redes ---------- */

@@ -284,7 +284,18 @@ export function montarAoVivo(ctx) {
     for (let k = 1; k <= nTx; k++) { const E = insts[k] && insts[k].estado(); if (E && E.aoVivo && E.jogoId === j.id) { try { await setDoc(doc(db, "ao_vivo", docTx(BASE, k)), { lances: arrayUnion(l) }, { merge: true }); n++; } catch (e) { console.error(e); } } }
     return n;
   }
-  return { tela, elemento: sec, estado: () => { for (let n = 1; n <= nTx; n++) if (vivoTx(n)) return insts[n].estado(); return insts[1].estado(); }, jogoComecou, marcarLance };
+  // súmula: transmitir um jogo já (mesmo antes da bola ao alto), para os cards e o placar entrarem na live desde o aquecimento
+  const transmissoes = () => [...Array(nTx)].map((_, i) => i + 1).map(n => { const E = insts[n] && insts[n].estado(); return { n, nome: nomeTx(n), vivo: !!(E && E.aoVivo), jogoId: E && E.aoVivo ? E.jogoId || null : null, sim: !!(E && (E.sim || E.simBq)) }; });
+  async function transmitirJogo(T, j, n) {
+    const E = insts[n] && insts[n].estado(), vivoAntes = !!(E && E.aoVivo), eq = id => (T.equipes || []).find(e => e.id === id) || {};
+    const d = { aoVivo: true, col: ctx.col, torneioId: T.id, torneioNome: T.nome, jogoId: j.id, nomeA: eq(j.a).nome || null, nomeB: eq(j.b).nome || null,
+      escudoA: eq(j.a).escudo || null, escudoB: eq(j.b).escudo || null, rotulo: rotuloJogo(T, j), esporte: ctx.esporte, marca: ctx.marca || null,
+      autor: ctx.autor ? ctx.autor() || null : null, atualizado: Date.now(), sim: null, simBq: null };
+    if (!vivoAntes) Object.assign(d, { inicio: Date.now(), titulo: T.nome, videoId: null, videoIdAuto: null, lances: [], igAtivo: false, segue: null });
+    await setDoc(doc(db, "ao_vivo", docTx(BASE, n)), d, { merge: true });
+    escolher(n);
+  }
+  return { tela, elemento: sec, estado: () => { for (let n = 1; n <= nTx; n++) if (vivoTx(n)) return insts[n].estado(); return insts[1].estado(); }, jogoComecou, marcarLance, transmissoes, transmitirJogo };
 }
 
 function montarTx(ctx) {

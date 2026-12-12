@@ -614,3 +614,5 @@ html.tela-pc .t-duas{gap:14px}
 .t-det-atl{padding:10px}
 .t-det-atl > summary{font-weight:700;cursor:pointer}
 .t-det-atl[open] > summary{margin-bottom:10px}
+.t-live{border-left:4px solid #e0412f}
+.t-live h3{margin:0 0 4px}
