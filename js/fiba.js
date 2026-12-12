@@ -161,7 +161,7 @@ export function folha(o) {
   const atl = l => [...((eqs[l].atletas) || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999));
   const numDe = id => { for (const l of ["a", "b"]) { const a = (eqs[l].atletas || []).find(x => x.id === id); if (a) return a.num ?? "?"; } return "?"; };
   const m = j.mesa || null, ev = (m && m.ev) || [];
-  const campo = (path, val, opts = {}) => {
+  const campo = (path, val, opts) => { opts = opts || {};
     if (ed && !fim && !opts.so) return h("input", { value: val || "", "aria-label": opts.rot || path, onchange: e => o.acoes.campo(path, e.target.value.trim()) });
     return val || "";
   };
