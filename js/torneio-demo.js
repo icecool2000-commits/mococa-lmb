@@ -114,12 +114,13 @@ export function gerarDemo(esporte, nomeDemo, opts = {}) {
       const eqF = { a: 0, b: 0 }, ot = /^P/.test(q);
       if (q === "4Q" || ot) ["a", "b"].forEach(l => eqF[l] = ev.filter(e => e.t === "f" && e.l === l && (e.q === "4Q" || /^P/.test(e.q)) && e.quem !== "tec").length);
       const lances = [];
-      ["a", "b"].forEach(l => { const n = ot ? int(1, 3) : int(3, 6); for (let i = 0; i < n; i++) lances.push(["f", l]); const tos = ot ? (R() < 0.4 ? 1 : 0) : q === "1Q" || q === "3Q" ? int(0, 1) : int(0, q === "4Q" ? 2 : 1); for (let i = 0; i < tos; i++) lances.push(["to", l]); if (!ot && R() < 0.6) lances.push(["s", l]); });
+      ["a", "b"].forEach(l => { const n = ot ? int(1, 3) : int(3, 6); for (let i = 0; i < n; i++) lances.push(["f", l]); const tos = ot ? (R() < 0.4 ? 1 : 0) : q === "1Q" || q === "3Q" ? int(0, 1) : int(0, q === "4Q" ? 2 : 1); for (let i = 0; i < tos; i++) lances.push(["to", l]); if (!ot) { const ns = int(1, 3); for (let i = 0; i < ns; i++) lances.push(["s", l]); } });
       lances.sort(() => R() - 0.5);
-      lances.forEach(([t, l]) => {
-        const op = l === "a" ? "b" : "a";
+      const Dq = ot ? 300 : 600; // tempo do relógio de cada lance (tempo de quadra)
+      lances.forEach(([t, l], idx) => {
+        const op = l === "a" ? "b" : "a", rr = Math.round(Dq * (1 - (idx + 1) / (lances.length + 1)));
         if (t === "to") { const usados = ev.filter(e => e.t === "to" && e.l === l && (ot ? e.q === q : (q < "3Q" ? e.q < "3Q" : e.q >= "3Q" && !/^P/.test(e.q)))).length; if (usados < (ot ? 1 : q < "3Q" ? 2 : 3)) ev.push({ t: "to", l, q, u2: false }); return; }
-        if (t === "s") { const banco = ats[l].filter(id => !quadra[l].includes(id) && !fora(id)); if (!banco.length) return; const k = int(0, 4), sai = quadra[l][k], entra = pick(banco); quadra[l][k] = entra; ev.push({ t: "s", l, sai, entra, q }); return; }
+        if (t === "s") { const banco = ats[l].filter(id => !quadra[l].includes(id) && !fora(id)); if (!banco.length) return; const k = int(0, 4), sai = quadra[l][k], entra = pick(banco); quadra[l][k] = entra; ev.push({ t: "s", l, sai, entra, q, rr }); return; }
         // falta
         if (R() < 0.04) { ev.push({ t: "f", l, quem: "tec", tipo: R() < 0.7 ? "C" : "B", arr: 0, conv: false, q, ll: 1, sofreu: quadra[op][0] }); llLances(op, quadra[op][0], 1, q); return; }
         const quem = pick(quadra[l].filter(id => !fora(id)).concat(quadra[l]).slice(0, 5)); if (fora(quem)) return;
@@ -133,13 +134,13 @@ export function gerarDemo(esporte, nomeDemo, opts = {}) {
         eqF[l]++;
         ev.push({ t: "f", l, quem, tipo, arr, conv, q, ll, sofreu: ll || conv ? sofreu : null, ...(conv ? { pts: arr } : {}) });
         if (ll) llLances(op, sofreu, ll, q);
-        if (fora(quem)) { const banco = ats[l].filter(id => !quadra[l].includes(id) && !fora(id)); if (banco.length) { const entra = pick(banco); quadra[l][quadra[l].indexOf(quem)] = entra; ev.push({ t: "s", l, sai: quem, entra, q }); } }
+        if (fora(quem)) { const banco = ats[l].filter(id => !quadra[l].includes(id) && !fora(id)); if (banco.length) { const entra = pick(banco); quadra[l][quadra[l].indexOf(quem)] = entra; ev.push({ t: "s", l, sai: quem, entra, q, rr }); } }
       });
     });
     function llLances(l, aid, n, q) { for (let i = 0; i < n; i++) { const pode = (st[aid] ? st[aid].c1 || 0 : 0) - (llUsado[aid] || 0) > 0, ok = pode && R() < 0.72; if (ok) llUsado[aid] = (llUsado[aid] || 0) + 1; ev.push({ t: "ll", l, aid, ok, q }); } }
     // lances livres convertidos que ainda não apareceram na mesa (a súmula e a mesa ficam iguais)
     Object.entries(st).forEach(([aid, x]) => { let falta = (x.c1 || 0) - (llUsado[aid] || 0); const l = ats.a.includes(aid) ? "a" : "b"; while (falta-- > 0) ev.push({ t: "ll", l, aid, ok: true, q: pick(qs) }); });
-    j.mesa = { q: qs[qs.length - 1] || "4Q", ini, salto, ev, pend: null };
+    j.mesa = { q: qs[qs.length - 1] || "4Q", ini, salto, ev, pend: null, relQ: Object.fromEntries(qs.map(q => [q, 1])) };
   }
 
   function extrasStats(j, st) {

@@ -6,7 +6,7 @@
 // Dados no jogo (Firestore, sem lista dentro de lista):
 //   j.mesa = { q: "1Q"|"2Q"|"3Q"|"4Q"|"P1"..., ini: { a:[5 aids], b:[5 aids] }, salto: "a"|"b",
 //              ev: [ {t:"f", l, quem: aid|"tec"|"banco", tipo, arr, conv, sofreu, ll, q, dupla?, pts?}
-//                    {t:"ll", l, aid, ok, q} · {t:"s", l, sai, entra, q} · {t:"to", l, q, u2} · {t:"pos", l, q} ],
+//                    {t:"ll", l, aid, ok, q} · {t:"s", l, sai, entra, q, rr, em} · {t:"to", l, q, u2} · {t:"pos", l, q} ],
 //              pend: null | { l, aid, n, feitos, motivo, k } }   // lances livres a cobrar agora
 //
 // Regras usadas:
@@ -160,7 +160,83 @@ export function relDe(j) { const x = relExato(j); return { rest: Math.ceil(x.res
 export function relPor(j, mud) {
   const m = j.mesa; if (!m) return; const x = relExato(j), n = { ...x, ...mud };
   m.rel = { rest: Math.max(0, Math.round(n.rest * 10) / 10), rod: !!n.rod, p: Math.max(0, Math.round(n.p * 10) / 10), em: Date.now() };
+  if (n.rod) { const q = m.q || "1Q"; if (!(m.relQ && m.relQ[q])) m.relQ = { ...(m.relQ || {}), [q]: 1 }; } // o relógio foi usado neste período (tempo de quadra)
 }
+// carimbo dos lances que mudam quem está em quadra: segundos que faltavam no período (rr) e hora (em)
+export function carimbo(j) { return { rr: Math.round(relExato(j).rest * 10) / 10, em: Date.now() }; }
+
+/* ---------------- tempo de quadra ----------------
+   Quinteto inicial (m.ini) + substituições ({t:"s", rr, em}). rr só vale no período em que o relógio foi usado (m.relQ);
+   substituição sem tempo (jogo antigo ou relógio parado o período inteiro) é espalhada por igual no período (aprox).
+   j.minq = { aid: segundos } corrige à mão (vale mais que a conta).
+   Saldo em quadra (+/-): cestas (j.marc com em) x substituições (em), na ordem em que aconteceram; sem os carimbos = null.
+   dur = { q, p } (segundos por quarto e por prorrogação; padrão = tempos do torneio aberto). */
+const ordQ = n => n === "BO" ? 999 : /^P\d+$/.test(n) ? 4 + Number(n.slice(1)) : (ORDEM_Q.indexOf(n) + 1) || 50;
+export function tempoDeQuadra(j, dur, agora) {
+  const m = j && j.mesa, ini = m && m.ini, temIni = !!(ini && ((ini.a || []).length || (ini.b || []).length));
+  const minq = j && j.minq && typeof j.minq === "object" ? j.minq : null;
+  if (!temIni && !(minq && Object.keys(minq).length)) return null;
+  const D = { q: (dur && dur.q) || TEMPOS.q, p: (dur && dur.p) || TEMPOS.p }, Dq = n => /^P/.test(n) ? D.p : D.q;
+  const seg = {}, porQ = {}, lado = {}, manual = {};
+  let aprox = false, durTotal = 0, pm = null;
+  const fim = j.status === "encerrado";
+  if (temIni) {
+    let pers = (j.periodos || []).map(p => p.n).filter(n => n && n !== "BO");
+    if (!pers.length) pers = [...ORDEM_Q];
+    pers = [...new Set(pers)].sort((x, y) => ordQ(x) - ordQ(y));
+    const cur = m.q || "1Q";
+    if (!fim) { pers = pers.filter(n => ordQ(n) <= ordQ(cur)); if (!pers.includes(cur) && cur !== "BO") pers.push(cur); }
+    const subs = (m.ev || []).filter(e => e && e.t === "s");
+    let ultQ = pers[0]; const porP = {};
+    subs.forEach(e => { const q = pers.includes(e.q) ? e.q : ultQ; ultQ = q; (porP[q] || (porP[q] = [])).push(e); });
+    const L = { a: [...(ini.a || [])], b: [...(ini.b || [])] };
+    ["a", "b"].forEach(l => L[l].forEach(id => lado[id] = l));
+    const soma = (q, d) => { if (d <= 0) return; ["a", "b"].forEach(l => L[l].forEach(id => { seg[id] = (seg[id] || 0) + d; const x = porQ[id] || (porQ[id] = {}); x[q] = (x[q] || 0) + d; })); };
+    const trocar = e => { const q = L[e.l]; if (!q) return; const i = e.sai ? q.indexOf(e.sai) : -1;
+      if (i >= 0) q[i] = e.entra; else if (!e.sai && e.entra && !q.includes(e.entra) && q.length < 5) q.push(e.entra);
+      if (e.entra) lado[e.entra] = e.l; };
+    pers.forEach(q => {
+      const T0 = Dq(q), atual = !fim && q === cur;
+      let fimT = 0;
+      if (atual) { const r = m.rel; const dd = r && r.rod ? Math.max(0, ((agora || Date.now()) - (r.em || Date.now())) / 1000) : 0; fimT = r ? Math.max(0, Math.min(T0, (r.rest || 0) - dd)) : T0; }
+      durTotal += T0 - fimT;
+      const evs = porP[q] || [], usou = !!(m.relQ && m.relQ[q]);
+      const t = evs.map(e => (usou && typeof e.rr === "number" ? Math.max(fimT, Math.min(T0, e.rr)) : null));
+      // sem tempo: espalha entre o tempo conhecido de antes e o de depois
+      for (let i = 0; i < t.length; i++) {
+        if (t[i] != null) continue; aprox = true;
+        let k = i; while (k < t.length && t[k] == null) k++;
+        const a0 = i > 0 ? t[i - 1] : T0, b0 = k < t.length ? t[k] : fimT, n = k - i;
+        for (let x = 0; x < n; x++) t[i + x] = a0 - (a0 - b0) * (x + 1) / (n + 1);
+        i = k - 1;
+      }
+      let ult = T0;
+      evs.forEach((e, i) => { const ti = Math.min(ult, t[i]); soma(q, ult - ti); ult = ti; trocar(e); });
+      soma(q, ult - fimT);
+    });
+    // saldo em quadra (+/-)
+    const tot = { a: 0, b: 0 }; (j.periodos || []).forEach(p => { tot.a += p.a || 0; tot.b += p.b || 0; });
+    const marc = (j.marc || []).filter(x => x && x.v > 0), sm = { a: 0, b: 0 }; marc.forEach(x => { if (sm[x.l] != null) sm[x.l] += x.v; });
+    const P = {}; const L2 = { a: [...(ini.a || [])], b: [...(ini.b || [])] };
+    if (!subs.length) { ["a", "b"].forEach(l => L2[l].forEach(id => P[id] = tot[l] - tot[outro(l)])); pm = P; }
+    else if (sm.a === tot.a && sm.b === tot.b && subs.every(e => typeof e.em === "number") && marc.every(x => typeof x.em === "number")) {
+      const its = [...subs.map(e => ({ em: e.em, s: e })), ...marc.map(x => ({ em: x.em, c: x }))].sort((x, y) => x.em - y.em || (x.s ? -1 : 1));
+      ["a", "b"].forEach(l => L2[l].forEach(id => P[id] = P[id] || 0));
+      its.forEach(it => {
+        if (it.s) { const e = it.s, q = L2[e.l]; if (!q) return; const i = e.sai ? q.indexOf(e.sai) : -1; if (i >= 0) q[i] = e.entra; else if (!e.sai && e.entra && !q.includes(e.entra) && q.length < 5) q.push(e.entra); if (e.entra) P[e.entra] = P[e.entra] || 0; return; }
+        const c = it.c, o2 = outro(c.l); (L2[c.l] || []).forEach(id => P[id] = (P[id] || 0) + c.v); (L2[o2] || []).forEach(id => P[id] = (P[id] || 0) - c.v);
+      });
+      pm = P;
+    }
+  } else {
+    let pers = (j.periodos || []).map(p => p.n).filter(n => n && n !== "BO"); if (!pers.length) pers = [...ORDEM_Q];
+    durTotal = pers.reduce((t, n) => t + Dq(n), 0);
+  }
+  if (minq) Object.entries(minq).forEach(([id, v]) => { if (typeof v === "number" && v >= 0) { seg[id] = v; manual[id] = true; delete porQ[id]; } });
+  Object.keys(seg).forEach(id => seg[id] = Math.round(seg[id]));
+  return { seg, porQ, lado, pm, aprox, manual, durTotal: Math.round(durTotal) };
+}
+export const fmtMin = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ":" + pad(s % 60); };
 function iniciarRelogios(o) { o.cron.iniciar(); }
 function pararRelogios(o) { o.cron.parar(); }
 // relógios agora (para quem só assiste): { rest, p, rod }
@@ -421,7 +497,7 @@ function formSub(o, est, nm, nomes, atl) {
     h("label", { class: "t-lbl" }, "Sai", h("select", { onchange: e => { sf.sai = e.target.value; o.render(); } }, est.quadra[sf.l].map(id => h("option", { value: id, selected: sf.sai === id }, nm(id) + " · " + ((est.faltas[id] || {}).n || 0) + " falta(s)" + (est.fora[id] ? " – " + est.fora[id].toUpperCase() : ""))))),
     aptos.length ? h("label", { class: "t-lbl" }, "Entra", h("select", { onchange: e => { sf.entra = e.target.value; o.render(); } }, banco.map(a => h("option", { value: a.id, selected: sf.entra === a.id, disabled: !!est.fora[a.id] }, nm(a.id) + " · " + ((est.faltas[a.id] || {}).n || 0) + " falta(s)" + (est.fora[a.id] ? " – " + est.fora[a.id] : ""))))) : h("p", { class: "cap", text: "Não há atleta no banco em condição de jogo." }),
     h("p", { class: "cap", text: "Substituição só com a bola morta e o relógio parado (art. 19). Quem tem 5 faltas ou foi desqualificado não volta." }),
-    h("button", { type: "button", disabled: !sf.entra, onclick: () => { m.ev.push({ t: "s", l: sf.l, sai: sf.sai, entra: sf.entra, q: m.q }); o.toast("Entra " + nm(sf.entra) + ", sai " + nm(sf.sai) + "."); subF = null; o.salvar(); } }, "Confirmar substituição"));
+    h("button", { type: "button", disabled: !sf.entra, onclick: () => { m.ev.push({ t: "s", l: sf.l, sai: sf.sai, entra: sf.entra, q: m.q, ...carimbo(o.j) }); o.toast("Entra " + nm(sf.entra) + ", sai " + nm(sf.sai) + "."); subF = null; o.salvar(); } }, "Confirmar substituição"));
 }
 
 function fimDoQuarto(o, est) {
@@ -601,7 +677,7 @@ export function painelSub(o, aid, l) {
     const sai = dentro ? aid : outro, entra = dentro ? outro : aid;
     if (!sai && q.length >= 5) { o.toast("Já são 5 em quadra: escolha quem sai."); return; }
     if (est.fora[entra]) { o.toast(nomeAtl(o, entra) + " não pode voltar (" + est.fora[entra] + ")."); return; }
-    j.mesa.ev.push({ t: "s", l, sai, entra, q: j.mesa.q || (o.periodo ? o.periodo() : "1Q") });
+    j.mesa.ev.push({ t: "s", l, sai, entra, q: j.mesa.q || (o.periodo ? o.periodo() : "1Q"), ...carimbo(j) });
     subR = null; o.toast("Entra " + nomeAtl(o, entra) + ", sai " + nomeAtl(o, sai) + "."); o.salvar();
   };
   return h("div", { class: "t-subp" },

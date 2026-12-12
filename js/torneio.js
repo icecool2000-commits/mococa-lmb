@@ -13,6 +13,7 @@ import * as BQ from "./basquete.js";
 import * as FB from "./fiba.js";
 import * as OC from "./ocorrencias.js";
 import { montarEstatEquipe, botoesRelatorio } from "./estatequipe.js";
+import { montarTempoQuadra } from "./tempoquadra.js";
 
 export function montarTorneio(ctx) {
   const { db, fs, esporte, col, maxAtletas, toast } = ctx;
@@ -86,7 +87,9 @@ export function montarTorneio(ctx) {
   }, 0);
   const SERIES_OK = !!ctx.formatoSeries;
   // aba "Estatísticas por Equipe" (ctx.statsEquipe): escolhe torneio (ou todos) e equipe
-  let EQ = null;
+  let EQ = null, TQM = null;
+  // ⏱ tempo de quadra (só basquete): médias, comparações e rankings pelos minutos em quadra
+  if (esporte !== "biribol" && ctx.tempoQuadra !== false) setTimeout(() => { TQM = montarTempoQuadra({ db, fs: ctx.fs, fontes: [[col, "Este app"]], marca: ctx.marca, toast, render, X, torneioAtual: () => T && T.id }); render(); }, 0);
   if (ctx.statsEquipe !== false) setTimeout(() => { EQ = montarEstatEquipe({ db, fs: ctx.fs, esporte, fontes: [[col, "Este app"]], marca: ctx.marca, toast, render, X, torneioAtual: () => T && T.id, titulo: "Estatísticas por equipe", tituloAtleta: "Estatísticas do jogador" }); render(); }, 0);
   const ROD = !!ctx.rodizio && esporte === "biribol"; // rodízio dos jogadores na súmula (Liga)
   const MESA = !!ctx.mesaBasquete && esporte !== "biribol"; // mesa do basquete: quinteto, faltas, lances livres, tempos, posse (FIBA)
@@ -122,6 +125,40 @@ export function montarTorneio(ctx) {
     render();
   }
 
+  // ⏱ tempo de quadra de cada atleta (mesa: quinteto + substituições com o relógio); o editor corrige à mão (j.minq, segundos)
+  let tqEdit = null;
+  function cardTempoQuadra(j, ed, TQ) {
+    const ab = tqEdit === j.id;
+    const det = h("details", { class: "t-card t-tq", open: ab || null });
+    det.append(h("summary", null, h("b", { text: "⏱ Tempo de quadra" }), h("small", { class: "cap", text: TQ ? (TQ.aprox ? " · aproximado em parte" : " · pela mesa") : " · sem dados da mesa" })));
+    det.append(h("p", { class: "cap", text: TQ
+      ? "Conta feita pelo quinteto inicial e pelas substituições, com o relógio do jogo. " + (TQ.aprox ? "Algumas substituições não têm o tempo do relógio (jogo antigo ou relógio parado no período): elas foram espalhadas por igual no período. " : "") + (TQ.pm ? "+/- = saldo de pontos da equipe com o atleta em quadra." : "")
+      : "Para contar sozinho, marque os titulares e as substituições na Mesa com o relógio rodando. Ou coloque os minutos à mão." }));
+    const fmt = s => BQ.fmtMin(s);
+    ["a", "b"].forEach(l => {
+      const eq = eqDe(j[l]); if (!eq) return;
+      const ats = [...(eq.atletas || [])].sort((x, y) => ((TQ && TQ.seg[y.id]) || 0) - ((TQ && TQ.seg[x.id]) || 0) || (x.num ?? 999) - (y.num ?? 999));
+      det.append(h("div", { class: "t-tq-eq" }, h("b", { text: eq.nome }),
+        h("table", { class: "t-tab" }, h("thead", null, h("tr", null, h("th", { class: "l", text: "Atleta" }), h("th", { text: "Min" }), TQ && TQ.pm && h("th", { text: "+/-" }), h("th", { text: "Pts" }), h("th", { text: "Pts/10 min" }))),
+          h("tbody", null, ats.map(a => { const sg = TQ ? TQ.seg[a.id] || 0 : 0, p = (j.stats[a.id] || {}).p || 0, pm = TQ && TQ.pm ? TQ.pm[a.id] : null;
+            return h("tr", null, h("td", { class: "l", text: (a.num ?? "–") + " " + a.nome + (TQ && TQ.manual[a.id] ? " ✎" : "") }),
+              h("td", null, ab ? h("input", { type: "text", inputmode: "numeric", class: "t-tq-in", "data-aid": a.id, value: TQ && TQ.seg[a.id] != null ? fmt(sg) : "", placeholder: "mm:ss", "aria-label": "Minutos de " + a.nome }) : fmt(sg)),
+              TQ && TQ.pm && h("td", { text: pm == null ? "–" : (pm > 0 ? "+" : "") + pm }), h("td", { text: p }), h("td", { text: sg >= 60 ? (Math.round(p / (sg / 600) * 10) / 10).toFixed(1).replace(".", ",") : "–" })); }))) ));
+    });
+    if (ed) det.append(ab
+      ? h("div", { class: "t-linha" },
+        h("button", { type: "button", onclick: () => {
+          const mq = { ...(j.minq || {}) }, auto = BQ.tempoDeQuadra({ ...j, minq: null });
+          det.querySelectorAll(".t-tq-in").forEach(inp => { const aid = inp.dataset.aid, v = String(inp.value).trim(), mm = v.match(/^(\d{1,3})(?::(\d{1,2}))?$/);
+            if (!v) { delete mq[aid]; return; } if (!mm) return; const sg = mm[2] != null ? (+mm[1]) * 60 + (+mm[2]) : (+mm[1]) * 60;
+            if (auto && auto.seg[aid] != null && Math.abs(auto.seg[aid] - sg) < 1 && !(j.minq || {})[aid]) return; mq[aid] = sg; });
+          j.minq = mq; tqEdit = null; salvarSumula(true); toast("Minutos salvos."); } }, "Salvar minutos"),
+        h("button", { type: "button", class: "ghost", onclick: () => { tqEdit = null; render(); } }, "Cancelar"),
+        j.minq && Object.keys(j.minq).length ? h("button", { type: "button", class: "ghost", onclick: () => { j.minq = {}; tqEdit = null; salvarSumula(true); toast("Voltou para a conta da mesa."); } }, "Voltar para a conta da mesa") : null,
+        h("p", { class: "cap", text: "Campo vazio = conta da mesa. Formato mm:ss (ex.: 18:30) ou só os minutos." }))
+      : h("button", { type: "button", class: "ghost t-mini", onclick: () => { tqEdit = j.id; render(); } }, "✎ Corrigir minutos à mão"));
+    return det;
+  }
   function salvarTorneio(campos) { return updateDoc(ref(), campos).catch(e => { console.error(e); toast("Não deu para salvar. Verifique se você está logado como editor."); }); }
 
   /* ---------- tela principal ---------- */
@@ -153,10 +190,10 @@ export function montarTorneio(ctx) {
       return;
     }
     const vivo = AV && AV.estado() && AV.estado().aoVivo;
-    const abas = [["geral", "Torneio"], ["equipes", "Equipes"], ["chaves", "Chaves e jogos"], ["stats", ctx.rotuloStats || "Estatísticas"], ...(EQ ? [["equipe", "Equipe / Jogador"]] : []), ...(MID ? [["midias", "Mídias"]] : []), ...(AV ? [["aovivo", vivo ? "● Ao vivo" : "Ao vivo"]] : [])];
+    const abas = [["geral", "Torneio"], ["equipes", "Equipes"], ["chaves", "Chaves e jogos"], ["stats", ctx.rotuloStats || "Estatísticas"], ...(EQ ? [["equipe", "Equipe / Jogador"]] : []), ...(TQM ? [["tempo", "⏱ Tempo de quadra"]] : []), ...(MID ? [["midias", "Mídias"]] : []), ...(AV ? [["aovivo", vivo ? "● Ao vivo" : "Ao vivo"]] : [])];
     root.append(h("div", { class: "t-abas" + (abas.length > 5 ? " t-abas6" : ""), role: "tablist" }, abas.map(([k, t]) =>
       h("button", { type: "button", role: "tab", class: k === "aovivo" && vivo ? "t-aba-vivo" : null, "aria-selected": String(aba === k), onclick: () => { aba = k; ls.set("aba", k); render(); } }, t))));
-    const corpo = { geral: telaGeral, equipes: telaEquipes, chaves: telaChaves, stats: telaStats, equipe: EQ ? EQ.tela : null, midias: MID ? MID.tela : null, aovivo: AV ? AV.tela : null }[aba] || telaGeral;
+    const corpo = { geral: telaGeral, equipes: telaEquipes, chaves: telaChaves, stats: telaStats, equipe: EQ ? EQ.tela : null, tempo: TQM ? TQM.tela : null, midias: MID ? MID.tela : null, aovivo: AV ? AV.tela : null }[aba] || telaGeral;
     if (aba !== "aovivo") root.append(PAT.faixaApp("torneio")); // patrocinadores da liga/app (espaço "app")
     root.append(corpo());
     if (sumulaJid) root.append(telaSumula());
@@ -1362,6 +1399,7 @@ export function montarTorneio(ctx) {
       h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: modoCorrigir, onchange: e => { modoCorrigir = e.target.checked; render(); } }), "Modo corrigir (−)"),
       BIR && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: somaPlacar, onchange: e => { somaPlacar = e.target.checked; render(); } }), "Ponto do atleta soma no placar"),
       temQuadra && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: ordemQuadra, onchange: e => { ordemQuadra = e.target.checked; render(); } }), "Em quadra primeiro")));
+    const TQ = MESA && j.a && j.b && !j.wo ? BQ.tempoDeQuadra(j) : null;
     const listaDe = l => {
       const eq = eqDe(j[l]), quadraL = oMesa ? BQ.emQuadra(j, l) : null, r0 = res(j);
       const ats = [...((eq && eq.atletas) || [])].sort((x, y) => (quadraL && ordemQuadra ? (quadraL.includes(y.id) - quadraL.includes(x.id)) : 0) || (x.num ?? 999) - (y.num ?? 999));
@@ -1377,7 +1415,7 @@ export function montarTorneio(ctx) {
           h("div", { class: "t-sanome" }, h("span", { class: "t-camisa", text: a.num ?? "–" }), h("span", { class: "t-sanm", text: a.nome }), eq.capitao === a.id && h("span", { class: "t-capbadge", title: "Capitão", text: "C" }),
             cartoes(a.id).map(t => h("span", { class: "t-cartao " + t, title: TIT_C[t] })), MESA && j.mesa && BQ.marcadorFaltas(h, j, a.id),
             LIGA_CART && (R.desqualificadoFora(a.id) || (j.sancoes || []).some(x => x.tipo === "desq" && x.quem === a.id)) && h("span", { class: "t-fora", title: "Amarelo + vermelho juntos: só volta na próxima etapa", text: "fora da etapa" })),
-          h("div", { class: "t-sanum" }, h("span", null, h("b", { text: s.p }), " pts"), h("span", null, h("b", { text: s.b }), BIR ? " blq" : " toco"), h("span", null, h("b", { text: s.as }), " ast")),
+          h("div", { class: "t-sanum" }, h("span", null, h("b", { text: s.p }), " pts"), h("span", null, h("b", { text: s.b }), BIR ? " blq" : " toco"), h("span", null, h("b", { text: s.as }), " ast"), TQ && h("span", { class: "t-minq", title: "Tempo em quadra" + (TQ.manual[a.id] ? " (corrigido à mão)" : TQ.aprox ? " (aproximado)" : "") }, "⏱ ", h("b", { "data-aid": a.id, text: BQ.fmtMin(TQ.seg[a.id] || 0) }), TQ.pm && TQ.pm[a.id] != null ? h("small", { text: " " + (TQ.pm[a.id] > 0 ? "+" : "") + TQ.pm[a.id] }) : null)),
           !BIR && h("div", { class: "t-cestas", title: "Cestas de 3, cestas de 2 e lances livres convertidos" },
             h("span", { class: "c3" }, h("b", { text: s.c3 || 0 }), " de 3"), h("span", { class: "c2" }, h("b", { text: s.c2 || 0 }), " de 2"),
             h("span", { class: "c1" }, h("b", { text: s.c1 || 0 }), " LL" + (MESA && j.mesa ? (() => { const e = BQ.estado(j), x = e && e.ll[a.id]; return x ? " (" + x.c + "/" + x.t + ")" : ""; })() : ""))),
@@ -1394,6 +1432,7 @@ export function montarTorneio(ctx) {
     const llp = ed && !fim && oMesa ? BQ.llPendente(oMesa) : null;
     if (llp) painelApp.append(llp);
     painelApp.append(LADO ? h("div", { class: "t-duas" }, listaDe("a"), listaDe("b")) : listaDe(ladoSel));
+    if (MESA && j.a && j.b && !j.wo) painel.append(cardTempoQuadra(j, ed, TQ));
     if (ed) painel.append(h("div", { class: "t-linha t-sum-fim" },
       fim ? h("button", { type: "button", class: "ghost", onclick: () => { j.status = "andamento"; j.venc = null; salvarSumula(true); } }, "Reabrir jogo")
         : !BIR && h("button", { type: "button", onclick: () => encerrarBasquete(j) }, "Encerrar jogo")));
@@ -1527,7 +1566,7 @@ export function montarTorneio(ctx) {
   // placar corrido (súmula FIBA): j.marc = [{ l, a, v, q }] na ordem das cestas
   function logCesta(j, lado, d, aid, q) {
     if (BIR) return; const mc = j.marc || (j.marc = []);
-    if (d > 0) { mc.push({ l: lado, a: aid || null, v: d, q }); return; }
+    if (d > 0) { mc.push({ l: lado, a: aid || null, v: d, q, em: Date.now() }); return; } // em = hora (saldo em quadra +/-)
     for (let k = mc.length - 1; k >= 0; k--) if (mc[k].l === lado && (!aid || mc[k].a === aid)) { if (mc[k].v + d > 0) mc[k].v += d; else mc.splice(k, 1); return; }
   }
   function pontoEquipe(lado, d, semSalvar, aid) {
@@ -1607,6 +1646,7 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
     const r = BQ.relDe(j), txt = BQ.fmtRel(r.rest);
     document.querySelectorAll(".t-cron-v").forEach(v => { if (v.textContent !== txt) v.textContent = txt; });
     document.querySelectorAll(".bq-24-v").forEach(v => { const t = String(r.p); if (v.textContent !== t) v.textContent = t; v.classList.toggle("alerta", r.p <= 5); });
+    if (j.mesa.rel.rod && j.status !== "encerrado") { const mq = document.querySelectorAll(".t-minq b[data-aid]"); if (mq.length) { const tq = BQ.tempoDeQuadra(j); if (tq) mq.forEach(b => { const t = BQ.fmtMin(tq.seg[b.dataset.aid] || 0); if (b.textContent !== t) b.textContent = t; }); } }
     if (!j.mesa.rel.rod || !podeEditar() || j.status === "encerrado") return;
     const ex = BQ.relExato(j);
     if (ex.rest <= 0) { BQ.relPor(j, { rod: false, rest: 0 }); toast("Fim do tempo do " + BQ.nomeQ(j.mesa.q || periodoSel || "") + "."); salvarSumula(true); }
@@ -1664,7 +1704,8 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
     rel.sub = (filtroEtapa === "todas" ? "Todas as etapas" : (T.etapas[+filtroEtapa] || {}).nome) + " · " + (filtroFase === "todas" ? "todas as fases" : filtroFase);
     if (EQ) w.append(h("div", { class: "t-linha eqx-atalho" }, h("span", { class: "cap", text: "Estatísticas individuais:" }),
       h("button", { type: "button", class: "ghost t-mini", onclick: () => { EQ.abrir({ modo: "equipe", torneio: T.id }); aba = "equipe"; ls.set("aba", aba); render(); } }, "🛡 De uma equipe"),
-      h("button", { type: "button", class: "ghost t-mini", onclick: () => { EQ.abrir({ modo: "atleta", torneio: T.id }); aba = "equipe"; ls.set("aba", aba); render(); } }, "👤 De um jogador")));
+      h("button", { type: "button", class: "ghost t-mini", onclick: () => { EQ.abrir({ modo: "atleta", torneio: T.id }); aba = "equipe"; ls.set("aba", aba); render(); } }, "👤 De um jogador"),
+      TQM && h("button", { type: "button", class: "ghost t-mini", onclick: () => { TQM.abrir({ torneio: T.id, vis: "rank" }); aba = "tempo"; ls.set("aba", aba); render(); } }, "⏱ Por tempo de quadra")));
     w.append(botoesRelatorio(rel, { toast, marca: marcaT(), X }));
     if (!js.length) { w.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "As estatísticas aparecem quando houver jogos encerrados." }))); }
     const sa = C.statsAtletas(js);
