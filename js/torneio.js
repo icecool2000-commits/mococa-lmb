@@ -6,7 +6,7 @@ import * as X from "./exportar.js";
 import { montarMidias, guardarArquivo } from "./midias.js";
 import * as PAT from "./patrocinio.js";
 import * as SOC from "./social.js";
-import { getDoc } from "./contingencia.js";
+import { getDoc, runTransaction, deleteField } from "./contingencia.js";
 import { montarAoVivo } from "./aovivo.js";
 import * as R from "./rodizio.js";
 import * as BQ from "./basquete.js";
@@ -115,8 +115,7 @@ export function montarTorneio(ctx) {
       if (unsubJogos) unsubJogos(); jogos = []; unsubJogos = null;
       if (T) unsubJogos = onSnapshot(collection(db, col, T.id, "jogos"), s => {
         jogos = s.docs.map(d => ({ id: d.id, ...d.data() }));
-        if (sumulaJid && sumulaLocal && podeEditar() && salvarTimer) { render(); return; }
-        if (sumulaJid) sumulaLocal = JSON.parse(JSON.stringify(jogos.find(j => j.id === sumulaJid) || null));
+        if (sumulaJid) rebase(jogos.find(j => j.id === sumulaJid) || null);
         render();
       });
     }
@@ -1111,24 +1110,80 @@ export function montarTorneio(ctx) {
   }
 
   /* ---------- súmula ---------- */
-  function abrirSumula(jid) { marcarUso(jid); sumulaJid = jid; sumulaLocal = JSON.parse(JSON.stringify(jogos.find(j => j.id === jid))); modoCorrigir = false;
+  function abrirSumula(jid) { sumulaJid = jid; const sv = jogos.find(j => j.id === jid); sumulaLocal = sv ? JSON.parse(JSON.stringify(sv)) : null; sumulaBase = sv ? JSON.parse(JSON.stringify(sv)) : null; modoCorrigir = false;
+    presenca(jid); if (sv && sv.uso && podeEditar()) updateDoc(jogoRef(jid), { uso: deleteField() }).catch(() => {}); // aviso antigo (ficava preso por horas)
     if (podeEditar() && sumulaLocal && sumulaLocal.status !== "encerrado" && AV && AV.jogoComecou) AV.jogoComecou(T, sumulaLocal, false); periodoSel = (sumulaLocal && sumulaLocal.mesa && sumulaLocal.mesa.q) || null;
-    if (!BIR) { aplicarTempos(); if (!cron.rodando) cron.rest = BQ.duracaoQ(periodoSel || "1Q"); }
-    if (MESA && sumulaLocal && sumulaLocal.mesa) { pararCron(); BQ.pararTudo(); const r = BQ.restaurar(sumulaLocal.mesa); if (r) cron.rest = r.rest; }
+    if (!BIR) aplicarTempos();
     render(); }
-  // súmula aberta por um editor: j.uso = { por, disp, em } (só ao abrir e ao fechar; sem ficar gravando)
-  let usoJid = null;
-  function marcarUso(jid) {
-    if (!podeEditar()) return;
-    if (usoJid && usoJid !== jid) { const ant = jogos.find(x => x.id === usoJid); if (ant && ant.uso && ant.uso.disp === DISP) updateDoc(jogoRef(usoJid), { uso: null }).catch(() => {}); }
-    usoJid = jid;
-    const outro = jid && (jogos.find(x => x.id === jid) || {}).uso;
-    if (jid && outro && outro.disp !== DISP && Date.now() - (outro.em || 0) < 6 * 3600e3) return; // já aberta em outro aparelho: só avisa
-    if (jid) { const a = ctx.autor ? ctx.autor() || "" : ""; updateDoc(jogoRef(jid), { uso: { por: a.split("@")[0] || "editor", disp: DISP, em: Date.now() } }).catch(() => {}); }
+  /* ---------- controle compartilhado: várias pessoas na mesma súmula ----------
+     sumulaBase = último estado do servidor que este aparelho conhece; sumulaLocal = o que está na tela (com as marcações daqui).
+     Chegou mudança de outro aparelho: junta (mesclar3) sem perder o que foi marcado aqui. Gravar = transação: lê o jogo no
+     servidor, junta de novo e grava; assim duas pessoas marcando ao mesmo tempo não apagam uma a outra. */
+  let sumulaBase = null, gravando = false, gravarDeNovo = false, svUlt = null, filaFechar = null;
+  const copia = o => o ? JSON.parse(JSON.stringify(o)) : o;
+  function rebase(sv) {
+    if (!sv) { sumulaLocal = null; sumulaBase = null; return; }
+    if (sumulaBase && (sv.rev || 0) < (sumulaBase.rev || 0)) return; // retrato antigo
+    const s = copia(sv);
+    sumulaLocal = sumulaLocal && sumulaBase && sumulaLocal.id === s.id ? { ...copia(C.mesclar3(sumulaBase, sumulaLocal, s)), id: s.id } : copia(s);
+    sumulaBase = s; svUlt = s;
   }
-  const avisoUso = j => { const u = j.uso; if (!u || u.disp === DISP || Date.now() - (u.em || 0) > 6 * 3600e3) return null;
-    return h("p", { class: "t-uso", text: "⚠ Esta súmula também está aberta no aparelho de " + (u.por || "outro editor") + " (desde " + new Date(u.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + "). Os pontos aparecem nos dois na hora, mas o ideal é marcar em um aparelho só por jogo." }); };
-  let modoCorrigir = false, ladoSel = "a", somaPlacar = true, periodoSel = null, cron = { rest: 600, rodando: false, t: null };
+  async function gravarSumula(fixo) {
+    if (gravando) { if (fixo) filaFechar = fixo; else gravarDeNovo = true; return; }
+    const j = fixo ? fixo.loc : sumulaLocal; if (!j) return;
+    gravando = true; gravarDeNovo = false;
+    const id = j.id, base = copia((fixo ? fixo.base : sumulaBase) || {}), env = copia(j); delete base.id; delete env.id;
+    let final = null;
+    try {
+      final = await Promise.race([
+        runTransaction(db, async tx => { const sn = await tx.get(jogoRef(id)); const cur = sn.exists() ? sn.data() : {};
+          const m = C.mesclar3(base, env, cur); m.rev = Math.max(cur.rev || 0, env.rev || 0) + 1; tx.set(jogoRef(id), m); return m; }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("tempo")), 9000))]);
+    } catch (e) {
+      // sem internet (ou demorou): grava o que temos juntado com o último retrato; a fila do aparelho reenvia
+      console.warn("transação da súmula:", e && e.message);
+      const sv = jogos.find(x => x.id === id), cur = sv ? copia(sv) : {}; delete cur.id;
+      final = C.mesclar3(base, env, cur); final.rev = Math.max(cur.rev || 0, env.rev || 0) + 1;
+      try { await setDoc(jogoRef(id), final); } catch (e2) { console.error(e2); toast("Não deu para salvar o placar."); final = null; }
+    }
+    gravando = false;
+    if (final && sumulaLocal && sumulaLocal.id === id) {
+      sumulaLocal = { ...copia(C.mesclar3(env, (() => { const x = copia(sumulaLocal); delete x.id; return x; })(), final)), id };
+      sumulaBase = { ...copia(final), id };
+      if (svUlt && svUlt.id === id && (svUlt.rev || 0) > (final.rev || 0)) rebase(svUlt);
+      propagar(sumulaLocal); render();
+    } else if (final) propagar({ ...final, id });
+    if (filaFechar) { const f = filaFechar; filaFechar = null; gravarSumula(f); }
+    else if (gravarDeNovo) gravarSumula();
+  }
+  // quem está com a súmula aberta agora: j.pres = { aba: { por, em } }, renovado a cada minuto
+  const ABA = (() => { try { let v = sessionStorage.getItem("t-aba"); if (!v) { v = DISP + "-" + Math.random().toString(36).slice(2, 6); sessionStorage.setItem("t-aba", v); } return v; } catch (e) { return DISP; } })();
+  let presJid = null, presTimer = null;
+  function presenca(jid) {
+    if (!podeEditar() || !T) return;
+    if (presJid && presJid !== jid) updateDoc(jogoRef(presJid), { ["pres." + ABA]: deleteField() }).catch(() => {});
+    clearInterval(presTimer); presJid = jid; if (!jid) return;
+    const marca = () => { if (presJid !== jid) return; const a = ctx.autor ? ctx.autor() || "" : ""; updateDoc(jogoRef(jid), { ["pres." + ABA]: { por: a.split("@")[0] || "editor", em: Date.now() } }).catch(() => {}); };
+    marca(); presTimer = setInterval(() => { if (!document.hidden) marca(); }, 60000);
+  }
+  window.addEventListener("pagehide", () => { if (presJid && T) updateDoc(jogoRef(presJid), { ["pres." + ABA]: deleteField() }).catch(() => {}); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && presJid) presenca(presJid); });
+  const avisoUso = j => { const ag = Date.now(), outros = Object.entries(j.pres || {}).filter(([k, v]) => k !== ABA && v && ag - (v.em || 0) < 150000);
+    if (!outros.length) return null;
+    return h("p", { class: "t-uso info", text: "👥 Marcando junto nesta súmula agora: " + outros.map(([, v]) => v.por || "editor").join(", ") + ". Tudo o que cada um marca entra para todos, sem apagar o do outro." }); };
+  let modoCorrigir = false, ladoSel = "a", somaPlacar = true, periodoSel = null, ordemQuadra = true;
+  /* ---------- cronômetro compartilhado ----------
+     O tempo NÃO conta neste aparelho: fica no jogo (j.mesa.rel = { rest, rod, p, em }). Parado = guarda o valor; rodando = guarda
+     o valor e a hora em que começou, e cada tela (súmula em qualquer aparelho, Ao vivo, placar da live) calcula pelo relógio.
+     Fechar a súmula, trocar de aba, celular bloqueado ou outro aparelho marcando não param nem atrasam o tempo. */
+  const garantirMesaJ = j => { if (!j.mesa) j.mesa = { q: periodoSel || ultimoPeriodo(j), ini: { a: [], b: [] }, salto: null, ev: [], pend: null }; return j.mesa; };
+  const cron = {
+    get rest() { return sumulaLocal && !BIR ? BQ.relDe(sumulaLocal).rest : 0; },
+    get rodando() { return !!(sumulaLocal && !BIR && BQ.relDe(sumulaLocal).rod); },
+    iniciar: () => iniciarCron(), parar: () => pararCron(),
+    definir: seg => { if (!sumulaLocal) return; garantirMesaJ(sumulaLocal); BQ.relPor(sumulaLocal, { rest: seg, rod: false, p: 24 }); },
+    posse: n => { if (!sumulaLocal) return; garantirMesaJ(sumulaLocal); BQ.relPor(sumulaLocal, { p: n }); }
+  };
   // tempo dos quartos e da prorrogação deste torneio (minutos; padrão 10 e 5)
   const minQ = () => (T && Number(T.minQuarto) > 0 ? Number(T.minQuarto) : 10), minP = () => (T && Number(T.minProrrog) > 0 ? Number(T.minProrrog) : 5);
   const aplicarTempos = () => BQ.definirTempos(minQ(), minP());
@@ -1138,7 +1193,8 @@ export function montarTorneio(ctx) {
     const antes = jogos.find(x => x.id === j.id), comecou = j.status === "andamento" && (!antes || antes.status !== "andamento");
     const acabou = j.status === "encerrado" && (!antes || antes.status !== "encerrado");
     if (acabou) { const cp = JSON.parse(JSON.stringify(j)); setTimeout(() => artesAutomaticas(cp), 2500); }
-    const enviar = () => { salvarTimer = null; const { id, ...d } = j; setDoc(jogoRef(id), d).then(() => propagar(j)).catch(e => { console.error(e); toast("Não deu para salvar o placar."); }); };
+    C.carimbar(sumulaBase, j);
+    const enviar = () => { salvarTimer = null; gravarSumula(); };
     if (comecou && AV && AV.jogoComecou) AV.jogoComecou(T, j, true);
     if (imediato) enviar(); else salvarTimer = setTimeout(enviar, 500);
     render();
@@ -1170,7 +1226,7 @@ export function montarTorneio(ctx) {
           salvarSumula(true); },
         campo: (path, v) => { const ps = path.split("."); let o = j; ps.slice(0, -1).forEach(p => { if (!o[p] || typeof o[p] !== "object") o[p] = {}; o = o[p]; }); o[ps[ps.length - 1]] = v || null; salvarSumula(true); },
         assinar: (campo, val) => assinarSumula(jj, campo, val),
-        periodo: q => { if (!j.periodos.some(p => p.n === q)) { j.periodos.push({ n: q, a: 0, b: 0 }); cron.rest = BQ.duracaoQ(q); }
+        periodo: q => { if (!j.periodos.some(p => p.n === q)) { j.periodos.push({ n: q, a: 0, b: 0 }); cron.definir(BQ.duracaoQ(q)); }
           periodoSel = q; if (j.mesa) j.mesa.q = q; salvarSumula(true); }
       } };
   }
@@ -1224,7 +1280,7 @@ export function montarTorneio(ctx) {
     const j = sumulaLocal; if (!j) { sumulaJid = null; return null; }
     const ed = podeEditar() && j.a && j.b, r = res(j), fim = j.status === "encerrado";
     const et = T.etapas[j.etapa] || {};
-    const fechar = () => { if (salvarTimer) salvarSumula(true); marcarUso(null); sumulaJid = null; sumulaLocal = null; pararCron(); BQ.pararTudo(); render(); };
+    const fechar = () => { if (salvarTimer || gravarDeNovo) { clearTimeout(salvarTimer); salvarTimer = null; gravarDeNovo = false; gravarSumula({ loc: copia(sumulaLocal), base: copia(sumulaBase) }); } presenca(null); sumulaJid = null; sumulaLocal = null; sumulaBase = null; render(); };
     const painel = h("div", { class: "t-sumula", role: "dialog", "aria-label": "Súmula do jogo" });
     painel.append(h("div", { class: "t-sum-topo" },
       h("button", { type: "button", class: "ghost t-mini", onclick: fechar }, "← Voltar"),
@@ -1235,6 +1291,7 @@ export function montarTorneio(ctx) {
     const ladoTopo = BIR && ROD ? R.ordemLados(j.rodizio, Math.max(0, (j.sets || []).length - 1)) : ["a", "b"];
     const peTopo = l => h("div", { class: "t-pe" + (fim && r.venc === j[l] ? " venc" : "") }, escudoDe(j[l]) && h("img", { class: "t-esc t-esc-g", src: escudoDe(j[l]), alt: "" }), h("span", { text: eqNome(j[l]) }), h("b", { text: BIR ? (l === "a" ? r.sa : r.sb) : (l === "a" ? r.pa : r.pb) }));
     painel.append(h("div", { class: "t-placar" }, peTopo(ladoTopo[0]), h("div", { class: "t-x", text: "x" }), peTopo(ladoTopo[1])));
+    if (!BIR && j.a && j.b && !j.wo && (ed || (j.mesa && j.mesa.rel))) painel.append(barraRelogio(j, ed, fim));
     if (fim) painel.append(h("p", { class: "t-res", text: r.empate ? "Empate" : "Vitória de " + eqNome(r.venc) + (j.periodos && j.periodos.some(p => p.n === "BO") ? " na bola de ouro" : j.periodos && j.periodos.some(p => /^P/.test(p.n)) ? " na prorrogação" : "") }));
     if (j.a && j.b && !j.wo) { const ba = blocoArbitragem(j, ed); if (ba) painel.append(ba); }
     // atletas com amarelo + vermelho em outros jogos deste torneio (etapa) ficam fora deste jogo
@@ -1251,7 +1308,7 @@ export function montarTorneio(ctx) {
     const oMesa = (MESA && j.a && j.b && !j.wo) ? { h, j, ed, fim, nomeA: eqNome(j.a), nomeB: eqNome(j.b), toast, render,
       atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, pontoAtleta: (aid, d) => pontoAtleta(aid, d),
-      cron: { get rest() { return cron.rest; }, get rodando() { return cron.rodando; }, iniciar: iniciarCron, parar: pararCron, definir: seg => { cron.rest = seg; } },
+      cron,
       irPeriodo: (n, criar) => { if (criar && !j.periodos.some(p => p.n === n)) j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; },
       periodo: () => (periodoSel && j.periodos.some(p => p.n === periodoSel)) ? periodoSel : ultimoPeriodo(j) } : null;
     const mesaEl = oMesa && (ed || j.mesa) ? BQ.painel(oMesa) : null;
@@ -1287,7 +1344,8 @@ export function montarTorneio(ctx) {
     // atletas
     painelApp.append(h("div", { class: "chips t-lados" }, ["a", "b"].map(l => h("button", { type: "button", "aria-pressed": String(ladoSel === l), onclick: () => { ladoSel = l; render(); } }, eqTag(j[l])))));
     const eq = eqDe(j[ladoSel]);
-    const ats = [...((eq && eq.atletas) || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999));
+    const quadraL = oMesa ? BQ.emQuadra(j, ladoSel) : null;
+    const ats = [...((eq && eq.atletas) || [])].sort((x, y) => (quadraL && ordemQuadra ? (quadraL.includes(y.id) - quadraL.includes(x.id)) : 0) || (x.num ?? 999) - (y.num ?? 999));
     if (eq && (eq.tecnico || eq.capitao)) { const cp = (eq.atletas || []).find(a => a.id === eq.capitao);
       painelApp.append(h("p", { class: "cap t-comissao", text: [eq.tecnico && "Técnico: " + eq.tecnico, cp && "Capitão: nº " + (cp.num ?? "–") + " " + cp.nome].filter(Boolean).join(" · ") })); }
     const cartoes = aid => (j.sancoes || []).filter(x => x.quem === aid && (x.tipo === "amarelo" || x.tipo === "vermelho" || x.tipo === "desq")).flatMap(x => x.tipo === "desq" ? ["amarelo", "vermelho"] : [x.tipo]);
@@ -1297,13 +1355,14 @@ export function montarTorneio(ctx) {
     if (top) painelApp.append(h("p", { class: "t-cest", text: (BIR ? "Maior pontuador" : "Cestinha") + ": " + top.nome + " (" + top.p + " pts)" }));
     if (ed && !fim) painelApp.append(h("div", { class: "t-linha t-opts" },
       h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: modoCorrigir, onchange: e => { modoCorrigir = e.target.checked; render(); } }), "Modo corrigir (−)"),
-      BIR && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: somaPlacar, onchange: e => { somaPlacar = e.target.checked; render(); } }), "Ponto do atleta soma no placar")));
+      BIR && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: somaPlacar, onchange: e => { somaPlacar = e.target.checked; render(); } }), "Ponto do atleta soma no placar"),
+      oMesa && quadraL && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: ordemQuadra, onchange: e => { ordemQuadra = e.target.checked; render(); } }), "Em quadra primeiro")));
     const lista = h("div", { class: "t-satl" });
     if (!ats.length) lista.append(h("p", { class: "cap", text: "Cadastre os atletas na aba Equipes para marcar pontos, " + (BIR ? "bloqueios" : "tocos") + " e assistências." }));
     ats.forEach(a => {
       const s = st(a.id);
       const btn = (rot, fn, cls) => h("button", { type: "button", class: "t-sb " + (cls || ""), disabled: !ed || fim, onclick: fn }, modoCorrigir ? rot.replace("+", "−") : rot);
-      lista.append(h("div", { class: "t-sa" },
+      lista.append(h("div", { class: "t-sa" + (quadraL && quadraL.includes(a.id) ? " em-quadra" : "") },
         h("div", { class: "t-sanome" }, h("span", { class: "t-camisa", text: a.num ?? "–" }), h("span", { text: a.nome }), eq.capitao === a.id && h("span", { class: "t-capbadge", title: "Capitão", text: "C" }),
           cartoes(a.id).map(t => h("span", { class: "t-cartao " + t, title: TIT_C[t] })), MESA && j.mesa && BQ.marcadorFaltas(h, j, a.id),
           LIGA_CART && (R.desqualificadoFora(a.id) || (j.sancoes || []).some(x => x.tipo === "desq" && x.quem === a.id)) && h("span", { class: "t-fora", title: "Amarelo + vermelho juntos: só volta na próxima etapa", text: "fora da etapa" })),
@@ -1314,8 +1373,10 @@ export function montarTorneio(ctx) {
         ed && !fim && h("div", { class: "t-sabtns" },
           BIR ? btn("+Ponto", () => marcarPonto(a.id, 1)) : [btn("+1", () => marcarPonto(a.id, 1)), btn("+2", () => marcarPonto(a.id, 2)), btn("+3", () => marcarPonto(a.id, 3))],
           btn(BIR ? "+Bloq" : "+Toco", () => marcarStat(a.id, "b"), "sec"), btn("+Assist", () => marcarStat(a.id, "as"), "sec"),
-          oMesa && btn("+Falta", () => { if (modoCorrigir) BQ.tirarFalta(oMesa, a.id); else { BQ.abrirFaltaRapida(j.id, ladoSel, a.id); render(); } }, "falta" + (BQ.faltaRapidaAberta(j.id, a.id) ? " aberta" : ""))),
-        ed && !fim && oMesa && BQ.faltaRapidaAberta(j.id, a.id) && BQ.faltaRapida(oMesa, a.id, ladoSel)));
+          oMesa && btn("+Falta", () => { if (modoCorrigir) BQ.tirarFalta(oMesa, a.id); else { BQ.abrirFaltaRapida(j.id, ladoSel, a.id); render(); } }, "falta" + (BQ.faltaRapidaAberta(j.id, a.id) ? " aberta" : "")),
+          oMesa && BQ.botaoSub(oMesa, a.id, ladoSel)),
+        ed && !fim && oMesa && BQ.faltaRapidaAberta(j.id, a.id) && BQ.faltaRapida(oMesa, a.id, ladoSel),
+        ed && !fim && oMesa && BQ.painelSub(oMesa, a.id, ladoSel)));
     });
     if (ed && !fim && oMesa) { const llp = BQ.llPendente(oMesa); if (llp) lista.prepend(llp); }
     painelApp.append(lista);
@@ -1490,10 +1551,6 @@ export function montarTorneio(ctx) {
       h("small", { text: nomeP(p.n) }), h("b", { text: p.a + " - " + p.b })))));
     if (ed && !fim) {
       const p = j.periodos.find(x => x.n === sel);
-      if (!(MESA && j.mesa)) painel.append(h("div", { class: "t-cron" },
-        h("b", { id: "t-cron-v", text: pad(Math.floor(cron.rest / 60)) + ":" + pad(cron.rest % 60) }),
-        h("button", { type: "button", class: "ghost t-mini", onclick: () => cron.rodando ? pararCron() : iniciarCron() }, cron.rodando ? "Pausar" : "Iniciar"),
-        h("button", { type: "button", class: "ghost t-mini", onclick: () => { pararCron(); cron.rest = BQ.duracaoQ(sel); render(); } }, "Zerar " + pad(Math.floor(BQ.duracaoQ(sel) / 60)) + ":" + pad(BQ.duracaoQ(sel) % 60))));
       painel.append(h("div", { class: "t-pontos" }, ["a", "b"].map(l => h("div", { class: "t-pcol" },
         h("span", { class: "cap", text: eqNome(j[l]) + " · " + nomeP(sel) }),
         h("b", { class: "t-pnum", text: p[l] }),
@@ -1502,19 +1559,56 @@ export function montarTorneio(ctx) {
       const r = res(j), mata = j.fase === "mata", empatado = r.pa === r.pb;
       const temQ4 = j.periodos.length >= 4;
       painel.append(h("div", { class: "t-linha" },
-        h("button", { type: "button", class: "ghost t-mini", disabled: !(temQ4 && empatado) || j.periodos.some(x => x.n === "BO"), onclick: () => { const n = "P" + (j.periodos.filter(x => /^P/.test(x.n)).length + 1); j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; cron.rest = BQ.duracaoQ(n); salvarSumula(); } }, "+ Prorrogação"),
+        h("button", { type: "button", class: "ghost t-mini", disabled: !(temQ4 && empatado) || j.periodos.some(x => x.n === "BO"), onclick: () => { const n = "P" + (j.periodos.filter(x => /^P/.test(x.n)).length + 1); j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; if (j.mesa) j.mesa.q = n; cron.definir(BQ.duracaoQ(n)); salvarSumula(); } }, "+ Prorrogação"),
         mata && h("button", { type: "button", class: "ghost t-mini", disabled: !(temQ4 && empatado) || j.periodos.some(x => x.n === "BO"), onclick: () => { j.periodos.push({ n: "BO", a: 0, b: 0 }); periodoSel = "BO"; salvarSumula(); toast("Bola de ouro: um ataque para cada; quem pontuar primeiro vence."); } }, "Bola de ouro")));
       painel.append(h("p", { class: "cap", text: "Os pontos (+1, +2, +3) entram no placar do período selecionado. Com os atletas cadastrados, marque pelo atleta para ter as estatísticas; os botões da equipe servem para jogo sem atletas ou para corrigir." }));
     }
   }
-  function iniciarCron() { if (cron.rodando) return; cron.rodando = true; cron.t = setInterval(() => { cron.rest = Math.max(0, cron.rest - 1); const v = document.getElementById("t-cron-v"); if (v) v.textContent = pad(Math.floor(cron.rest / 60)) + ":" + pad(cron.rest % 60); if (!cron.rest) { pararCron(); toast("Fim do tempo do período."); render(); } }, 1000); render(); }
-  function pararCron() { cron.rodando = false; clearInterval(cron.t); }
+  function iniciarCron() { const j = sumulaLocal; if (!j || BIR) return; garantirMesaJ(j); const r = BQ.relDe(j); if (r.rod) return;
+    if (r.rest <= 0) { toast("O tempo do período acabou. Use “Reiniciar o período” ou ajuste o tempo."); return; }
+    BQ.relPor(j, { rod: true, p: r.p > 0 ? r.p : 24 }); if (j.status === "agendado") j.status = "andamento"; }
+  function pararCron() { const j = sumulaLocal; if (!j || BIR || !j.mesa) return; if (BQ.relDe(j).rod) BQ.relPor(j, { rod: false }); }
+  // atualiza os números do relógio em todas as telas da súmula (4x por segundo) e para sozinho no 00:00 e na violação de 24 s
+  setInterval(() => {
+    const j = sumulaLocal; if (!j || BIR || !j.mesa || !j.mesa.rel) return;
+    const r = BQ.relDe(j), txt = BQ.fmtRel(r.rest);
+    document.querySelectorAll(".t-cron-v").forEach(v => { if (v.textContent !== txt) v.textContent = txt; });
+    document.querySelectorAll(".bq-24-v").forEach(v => { const t = String(r.p); if (v.textContent !== t) v.textContent = t; v.classList.toggle("alerta", r.p <= 5); });
+    if (!j.mesa.rel.rod || !podeEditar() || j.status === "encerrado") return;
+    const ex = BQ.relExato(j);
+    if (ex.rest <= 0) { BQ.relPor(j, { rod: false, rest: 0 }); toast("Fim do tempo do " + BQ.nomeQ(j.mesa.q || periodoSel || "") + "."); salvarSumula(true); }
+    else if (ex.p <= 0) { BQ.relPor(j, { rod: false, p: 0 }); toast("Violação de 24 segundos: posse para o adversário."); salvarSumula(true); }
+  }, 250);
+  // barra do relógio: fica presa no topo da súmula (não precisa rolar para iniciar/parar)
+  let relAjuste = false;
+  function barraRelogio(j, ed, fim) {
+    const r = BQ.relDe(j), q = (j.mesa && j.mesa.q) || periodoSel || ultimoPeriodo(j), dur = BQ.duracaoQ(q);
+    const acao = (fn, msg) => () => { garantirMesaJ(j); fn(); if (msg) toast(msg); salvarSumula(true); };
+    const w = h("div", { class: "t-relbar" + (r.rod ? " rod" : "") },
+      h("div", { class: "t-relq" }, h("small", { text: BQ.nomeQ(q) }), h("b", { class: "t-cron-v", text: BQ.fmtRel(r.rest) })),
+      h("div", { class: "t-rel24" }, h("small", { text: "Posse" }), h("b", { class: "bq-24-v" + (r.p <= 5 ? " alerta" : ""), text: String(r.p) })),
+      ed && !fim && h("div", { class: "t-relb" },
+        h("button", { type: "button", class: "t-relgo" + (r.rod ? " parar" : ""), onclick: acao(() => r.rod ? pararCron() : iniciarCron()) }, r.rod ? "⏸ Parar" : "▶ Iniciar"),
+        h("button", { type: "button", class: "ghost t-mini", onclick: acao(() => cron.posse(24)) }, "24"),
+        h("button", { type: "button", class: "ghost t-mini", onclick: acao(() => cron.posse(14)) }, "14"),
+        h("button", { type: "button", class: "ghost t-mini", "aria-pressed": String(relAjuste), title: "Zerar, reiniciar ou ajustar o tempo", onclick: () => { relAjuste = !relAjuste; render(); } }, "⚙")));
+    if (ed && !fim && relAjuste) {
+      const aj = d => acao(() => BQ.relPor(j, { rest: Math.min(dur, Math.max(0, BQ.relExato(j).rest + d)) }));
+      w.append(h("div", { class: "t-relaj" },
+        h("button", { type: "button", class: "ghost t-mini", onclick: () => perguntar("Reiniciar o " + BQ.nomeQ(q) + " do começo (" + BQ.fmtRel(dur) + ")? O relógio fica parado.", acao(() => BQ.relPor(j, { rest: dur, rod: false, p: 24 }), "Relógio voltou para " + BQ.fmtRel(dur) + "."), "Reiniciar") }, "⏮ Reiniciar o período (" + BQ.fmtRel(dur) + ")"),
+        h("button", { type: "button", class: "ghost t-mini", onclick: () => perguntar("Levar o relógio a 00:00? Ele fica parado.", acao(() => BQ.relPor(j, { rest: 0, rod: false }), "Relógio zerado (00:00)."), "Zerar") }, "⏹ Zerar (00:00)"),
+        h("div", { class: "t-linha" }, h("span", { class: "cap", text: "Ajustar:" }), [-60, -10, -1, 1, 10, 60].map(d => h("button", { type: "button", class: "ghost t-mini", onclick: aj(d) }, (d > 0 ? "+" : "−") + (Math.abs(d) >= 60 ? "1 min" : Math.abs(d) + " s")))),
+        h("label", { class: "t-lbl" }, "Colocar o tempo (mm:ss)", h("input", { type: "text", inputmode: "numeric", placeholder: BQ.fmtRel(r.rest), onchange: e => { const m = String(e.target.value).trim().match(/^(\d{1,2})(?::(\d{1,2}))?$/); if (!m) { toast("Use o formato mm:ss, por exemplo 04:35."); return; } const seg = m[2] != null ? (+m[1]) * 60 + (+m[2]) : (+m[1]) * 60; acao(() => BQ.relPor(j, { rest: Math.min(dur, seg) }), "Relógio em " + BQ.fmtRel(Math.min(dur, seg)) + ".")(); } })),
+        h("p", { class: "cap", text: "O tempo fica guardado no jogo: todos os aparelhos, o Ao vivo e o placar da live mostram o mesmo relógio, mesmo com a súmula fechada." })));
+    }
+    return w;
+  }
 
   function encerrarBasquete(j) {
     const r = C.resultadoBasquete({ ...j, status: "encerrado" });
     if (r.empate && j.fase === "mata") { toast("Empate no mata-mata: use prorrogação ou bola de ouro."); return; }
     perguntar(r.empate ? "Encerrar com empate (" + r.pa + " x " + r.pb + ")?" : "Encerrar o jogo com vitória de " + eqNome(r.venc) + " (" + r.pa + " x " + r.pb + ")?", () => {
-      j.status = "encerrado"; j.venc = r.venc; pararCron(); BQ.pararTudo();
+      j.status = "encerrado"; j.venc = r.venc; pararCron();
       if (!(j.fiba && j.fiba.fim)) { const d = new Date(); j.fiba = { ...(j.fiba || {}), fim: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }; }
       salvarSumula(true);
     }, "Encerrar");

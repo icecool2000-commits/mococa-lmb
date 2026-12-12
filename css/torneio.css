@@ -563,3 +563,28 @@ td.t-am{color:#b38900;font-weight:700}td.t-vm{color:#e0282e;font-weight:700}
 .bq-mf{flex-shrink:0;display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}.bq-mf .t-fora{white-space:nowrap}
 .t-frap-regra{margin:0}
 .t-frap-ll{margin-bottom:8px}
+/* barra do relógio presa no topo da súmula (basquete) */
+.t-relbar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 10px;border-radius:12px;background:var(--surface,#16171a);border:2px solid var(--line,#333);box-shadow:0 6px 14px rgba(0,0,0,.35)}
+.t-relbar.rod{border-color:#3f9a3c}
+.t-relq,.t-rel24{display:flex;flex-direction:column;align-items:center;line-height:1}
+.t-relq small,.t-rel24 small{font-size:11px;opacity:.75}
+.t-relq b{font:800 32px/1.05 ui-monospace,Menlo,Consolas,monospace;letter-spacing:1px}
+.t-rel24 b{font:800 24px/1.05 ui-monospace,Menlo,Consolas,monospace;color:#f2c94c}
+.t-rel24 b.alerta{color:#e5484d}
+.t-relb{display:flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap}
+.t-relgo{min-width:104px;font-weight:800;padding:10px 12px;background:#3f9a3c;color:#fff;border:0;border-radius:10px}
+.t-relgo.parar{background:#d33b2f}
+.t-relaj{flex-basis:100%;display:flex;flex-direction:column;gap:8px;padding-top:6px;border-top:1px dashed var(--line,#333)}
+/* atleta em quadra e substituição pela lista */
+.t-sa.em-quadra{box-shadow:inset 4px 0 0 #3f9a3c}
+.t-sb.sub{background:transparent;color:var(--fg);border:1px dashed var(--line,#555)}
+.t-sb.sub.dentro{border:1px solid #3f9a3c;color:#5fc25b}
+.t-sb.sub.aberta{background:#3f9a3c;color:#fff}
+.t-subp{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #3f9a3c;border-radius:10px;background:color-mix(in srgb,#3f9a3c 8%,transparent)}
+.t-subch{display:flex;flex-wrap:wrap;gap:6px}
+.t-subc{background:var(--surface,#1d1e22);color:var(--fg);border:1px solid var(--line,#444);border-radius:999px;padding:9px 12px;font-size:14px}
+.t-subc small{opacity:.7}
+.t-uso.info{border-color:#3b8fe0;background:color-mix(in srgb,#3b8fe0 12%,transparent)}
+.bq-li.clk{cursor:pointer}
+.bq-fedit{flex-basis:100%;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.bq-li.clk{flex-wrap:wrap}

@@ -389,3 +389,65 @@ export function classificacaoGeral(esporte, T, jogos, nomeDe = id => id, pontuac
 }
 
 export const potencia2 = n => n >= 1 && (n & (n - 1)) === 0;
+
+/* ---------- controle compartilhado da súmula: mescla de 3 vias ----------
+   base = como o jogo estava quando este aparelho começou a mexer; loc = como está aqui; cur = como está no servidor agora.
+   O que só um lado mudou fica; quando os dois mudaram: contadores (pontos, cestas, tocos, assistências, placar do período/set)
+   somam as duas diferenças; listas de lances (faltas, cestas, sanções...) juntam o que cada um acrescentou/tirou;
+   relógio (rel) fica com quem mexeu por último; o resto fica com este aparelho. */
+const ehObj = v => v && typeof v === "object" && !Array.isArray(v);
+const igual = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const CONTADOR = /^(stats\.[^.]+\.(p|b|as|c1|c2|c3)|stats\.[^.]+\.pq\.[^.]+|periodos\[[^\]]+\]\.(a|b)|sets\[\d+\]\.(a|b))$/;
+const chaveLog = x => ehObj(x) && x.k ? "k:" + x.k : "j:" + JSON.stringify(x);
+function mesclarLog(b, l, c) {
+  b = b || []; l = l || []; c = c || [];
+  const conta = arr => { const m = new Map(); arr.forEach(x => m.set(chaveLog(x), (m.get(chaveLog(x)) || 0) + 1)); return m; };
+  const mb = conta(b), ml = conta(l);
+  const tirar = new Map(), por = new Map();
+  mb.forEach((n, k) => { const d = n - (ml.get(k) || 0); if (d > 0) tirar.set(k, d); });
+  // itens com k mudados aqui (editados): trocam no lugar
+  l.forEach(x => { if (ehObj(x) && x.k) { const o = b.find(y => ehObj(y) && y.k === x.k); if (o && !igual(o, x)) por.set(x.k, x); } });
+  let r = [...c];
+  for (let i = r.length - 1; i >= 0; i--) { const k = chaveLog(r[i]), n = tirar.get(k); if (n) { r.splice(i, 1); tirar.set(k, n - 1); } }
+  r = r.map(x => ehObj(x) && x.k && por.has(x.k) ? por.get(x.k) : x);
+  const mr = conta(r), novos = new Map();
+  ml.forEach((n, k) => { const d = n - (mb.get(k) || 0); if (d > 0) novos.set(k, d); });
+  l.forEach(x => { const k = chaveLog(x), n = novos.get(k); if (!n) return; if (ehObj(x) && x.k && (mr.get(k) || 0) > 0) { novos.set(k, 0); return; } r.push(x); novos.set(k, n - 1); });
+  return r;
+}
+function mesclarV(b, l, c, cam) {
+  if (igual(l, b)) return c;
+  if (igual(c, b) || c === undefined && b === undefined) return l;
+  if (igual(l, c)) return l;
+  if (typeof l === "number" && typeof c === "number" && CONTADOR.test(cam)) return Math.max(0, c + (l - (typeof b === "number" ? b : 0)));
+  if (ehObj(l) && ehObj(c)) {
+    if (/(^|\.)rel$/.test(cam) && l.em != null && c.em != null) return (l.em || 0) >= (c.em || 0) ? l : c;
+    return mesclarObj(ehObj(b) ? b : {}, l, c, cam);
+  }
+  if (Array.isArray(l) && Array.isArray(c)) {
+    const bb = Array.isArray(b) ? b : [];
+    if (cam === "periodos") { // por período (n)
+      const ns = [...c.map(x => x.n), ...l.map(x => x.n)].filter((n, i, a) => a.indexOf(n) === i);
+      return ns.map(n => { const bv = bb.find(x => x.n === n), lv = l.find(x => x.n === n), cv = c.find(x => x.n === n); return mesclarV(bv, lv, cv, "periodos[" + n + "]"); }).filter(Boolean);
+    }
+    if (/(^|\.)sets$/.test(cam)) { // por índice (sets do biribol, sets do rodízio)
+      const n = Math.max(l.length, c.length);
+      return Array.from({ length: n }, (_, i) => mesclarV(bb[i], l[i], c[i], cam + "[" + i + "]")).filter(x => x !== undefined);
+    }
+    return mesclarLog(bb, l, c);
+  }
+  return l;
+}
+function mesclarObj(b, l, c, cam) {
+  const o = {}, ks = new Set([...Object.keys(b || {}), ...Object.keys(l || {}), ...Object.keys(c || {})]);
+  ks.forEach(k => { const v = mesclarV((b || {})[k], (l || {})[k], (c || {})[k], cam ? cam + "." + k : k); if (v !== undefined) o[k] = v; });
+  return o;
+}
+export function mesclar3(base, loc, cur) { return mesclarObj(base || {}, loc || {}, cur || {}, ""); }
+// dá um id (k) aos lances novos das listas, para a edição de um lance não virar "apaga e cria"
+const LISTAS = j => [j.marc, j.lances, j.sancoes, j.ocorr, j.mesa && j.mesa.ev].filter(Array.isArray);
+export function carimbar(base, loc) {
+  const lb = LISTAS(base || {}), ll = LISTAS(loc || {});
+  ll.forEach((arr, i) => { const velhos = new Set((lb[i] || []).map(x => JSON.stringify(x)));
+    arr.forEach(x => { if (ehObj(x) && !x.k && !velhos.has(JSON.stringify(x))) x.k = Math.random().toString(36).slice(2, 9); }); });
+}

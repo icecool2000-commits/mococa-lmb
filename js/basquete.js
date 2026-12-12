@@ -143,28 +143,35 @@ export function resumo(j) {
   return { atl, eq };
 }
 
-/* ---------------- relógio de posse (24/14 s), local da tela do mesário ---------------- */
-const posse = { rest: 24, t: null, rodando: false };
+/* ---------------- relógios (jogo + posse 24/14 s) compartilhados ----------------
+   Ficam no jogo: j.mesa.rel = { rest, rod, p, em } (segundos que faltam no período, rodando?, segundos da posse, hora da marcação).
+   Nenhum aparelho conta sozinho: todos calculam pelo relógio do aparelho a partir de "em" (súmula, Ao vivo, placar da live). */
 const pad = n => String(n).padStart(2, "0");
-function tick24(o) {
-  posse.rest = Math.max(0, posse.rest - 1);
-  const v = document.getElementById("bq-24-v"); if (v) { v.textContent = posse.rest; v.classList.toggle("alerta", posse.rest <= 5); }
-  if (!posse.rest) { pararRelogios(o); o.toast("Violação de 24 segundos: posse para o adversário."); o.salvar(); }
+// valor exato agora (com fração de segundo)
+export function relExato(j) {
+  const m = j && j.mesa, q = (m && m.q) || "1Q", r = m && m.rel;
+  if (!r) return { rest: duracaoQ(q), p: 24, rod: false };
+  const d = r.rod ? Math.max(0, (Date.now() - (r.em || Date.now())) / 1000) : 0;
+  return { rest: Math.max(0, (r.rest || 0) - d), p: Math.max(0, (r.p == null ? 24 : r.p) - d), rod: !!r.rod && (r.rest || 0) - d > 0 };
 }
-function iniciarRelogios(o) { o.cron.iniciar(); if (!posse.rodando) { posse.rodando = true; posse.t = setInterval(() => tick24(o), 1000); } marcarRel(o); }
-function pararRelogios(o) { o.cron.parar(); posse.rodando = false; clearInterval(posse.t); marcarRel(o); }
-// guarda os relógios no jogo (só ao iniciar/parar/zerar) para a aba Ao vivo e o placar da live contarem sozinhos
-function marcarRel(o) { if (o.j && o.j.mesa) o.j.mesa.rel = { rest: o.cron.rest, rod: !!o.cron.rodando, p: posse.rest, em: Date.now() }; }
+// para mostrar (segundos inteiros, arredondados para cima como no placar do ginásio)
+export function relDe(j) { const x = relExato(j); return { rest: Math.ceil(x.rest - 1e-6), p: Math.ceil(x.p - 1e-6), rod: x.rod }; }
+// muda os relógios (parte do valor exato de agora) e carimba a hora
+export function relPor(j, mud) {
+  const m = j.mesa; if (!m) return; const x = relExato(j), n = { ...x, ...mud };
+  m.rel = { rest: Math.max(0, Math.round(n.rest * 10) / 10), rod: !!n.rod, p: Math.max(0, Math.round(n.p * 10) / 10), em: Date.now() };
+}
+function iniciarRelogios(o) { o.cron.iniciar(); }
+function pararRelogios(o) { o.cron.parar(); }
 // relógios agora (para quem só assiste): { rest, p, rod }
 export function relogioAgora(m, agora) {
   const r = m && m.rel; if (!r) return null;
-  const d = r.rod ? Math.floor(((agora || Date.now()) - r.em) / 1000) : 0;
-  return { rest: Math.max(0, r.rest - d), p: Math.max(0, r.p - d), rod: !!r.rod && r.rest - d > 0 };
+  const d = r.rod ? Math.max(0, ((agora || Date.now()) - r.em) / 1000) : 0;
+  return { rest: Math.max(0, Math.ceil((r.rest || 0) - d - 1e-6)), p: Math.max(0, Math.ceil((r.p == null ? 24 : r.p) - d - 1e-6)), rod: !!r.rod && (r.rest || 0) - d > 0 };
 }
-// ao abrir a súmula de novo (outro aparelho ou recarregou): relógios voltam ao valor salvo
-export function restaurar(m) { const r = relogioAgora(m); if (r) posse.rest = r.p; return r; }
+export function restaurar(m) { return relogioAgora(m); }
 export const fmtRel = s => pad(Math.floor(s / 60)) + ":" + pad(s % 60);
-export function pararTudo() { posse.rodando = false; clearInterval(posse.t); }
+export function pararTudo() {}
 
 /* ---------------- desenho da quadra (SVG) ---------------- */
 const NS = "http://www.w3.org/2000/svg";
@@ -261,7 +268,7 @@ export function painel(o) {
       h("button", { type: "button", disabled: !okN || !iniF.salto, onclick: () => {
         const ant = j.mesa;
         j.mesa = { q: (ant && ant.q) || "1Q", ini: { a: [...iniF.a], b: [...iniF.b] }, salto: iniF.salto, ev: (ant && ant.ev) || [], pend: (ant && ant.pend) || null };
-        iniF = null; if (!ant) { o.cron.definir(duracaoQ("1Q")); o.irPeriodo("1Q"); } posse.rest = 24; marcarRel(o); o.toast("Mesa pronta. A seta de posse alternada fica com " + nomes[outro(j.mesa.salto)] + "."); o.salvar();
+        iniF = null; if (!ant || !ant.rel) { o.cron.definir(duracaoQ(j.mesa.q)); } if (!ant) o.irPeriodo("1Q"); o.toast("Mesa pronta. A seta de posse alternada fica com " + nomes[outro(j.mesa.salto)] + "."); o.salvar();
       } }, "Começar o jogo"));
     return w;
   }
@@ -303,18 +310,8 @@ export function painel(o) {
       h("div", { class: "t-linha" },
         h("button", { type: "button", class: "bq-llbtn ok", onclick: () => cobrar(o, true) }, "✓ Convertido"),
         h("button", { type: "button", class: "bq-llbtn erro", onclick: () => cobrar(o, false) }, "✗ Errou")),
-      h("label", { class: "t-lbl" }, "Quem cobra", h("select", { onchange: e => { m.pend.aid = e.target.value; o.salvar(); } }, est.quadra[p.l].map(id => h("option", { value: id, selected: id === p.aid }, nm(id))))),
+      h("label", { class: "t-lbl" }, "Quem cobra (time todo)", h("select", { onchange: e => { m.pend.aid = e.target.value; o.salvar(); } }, cobradores(o, est, p.l).map(id => h("option", { value: id, selected: id === p.aid }, rotCobra(o, est, p.l, id))))),
       h("button", { type: "button", class: "ghost t-mini", onclick: () => { m.pend = null; o.toast("Lances livres cancelados."); o.salvar(); } }, "Cancelar lances livres")));
-  }
-  // relógios
-  if (ed) {
-    w.append(h("div", { class: "bq-rel" },
-      h("div", { class: "bq-relj" }, h("small", { text: nomeQ(q) }), h("b", { id: "t-cron-v", text: pad(Math.floor(o.cron.rest / 60)) + ":" + pad(o.cron.rest % 60) })),
-      h("div", { class: "bq-rel24" }, h("small", { text: "Posse" }), h("b", { id: "bq-24-v", class: posse.rest <= 5 ? "alerta" : "", text: posse.rest })),
-      h("div", { class: "bq-relb" },
-        h("button", { type: "button", onclick: () => { o.cron.rodando ? pararRelogios(o) : iniciarRelogios(o); o.salvar(); } }, o.cron.rodando ? "⏸ Parar" : "▶ Iniciar"),
-        h("button", { type: "button", class: "ghost t-mini", onclick: () => { posse.rest = 24; marcarRel(o); o.salvar(); } }, "24"),
-        h("button", { type: "button", class: "ghost t-mini", onclick: () => { posse.rest = 14; marcarRel(o); o.salvar(); } }, "14"))));
   }
   // posse alternada
   w.append(h("div", { class: "bq-seta" + (est.seta ? " " + est.seta : "") },
@@ -352,7 +349,7 @@ function formFalta(o, est, nm, nomes, atl) {
   const comArr = ["P", "U", "D"].includes(f.tipo) && !f.dupla;
   if (!comArr) { f.arr = 0; f.conv = false; }
   const cons = consequencia(est, { ...f, dupla: !!f.dupla });
-  const opSofre = est.quadra[sofre];
+  const opSofre = cobradores(o, est, sofre);
   if (!opSofre.includes(f.sofreu)) f.sofreu = opSofre[0] || "";
   const fe = faltasEquipe(est, f.l), novaFe = cons.fe ? fe + 1 : fe;
   const fx = (est.faltas[f.quem] || { n: 0 });
@@ -372,7 +369,7 @@ function formFalta(o, est, nm, nomes, atl) {
     h("div", { class: "bq-tipos" }, [[0, false, "Sem arremesso"], [2, false, "Arremesso de 2 errado"], [3, false, "Arremesso de 3 errado"], [2, true, "Cesta de 2 convertida"], [3, true, "Cesta de 3 convertida"]].map(([a, c, t]) =>
       h("button", { type: "button", class: "bq-tipo", "aria-pressed": String(f.arr === a && f.conv === c), onclick: () => { f.arr = a; f.conv = c; o.render(); } }, t))));
   if (!f.dupla && (cons.ll || f.conv)) w.append(h("label", { class: "t-lbl" }, f.conv ? "Quem fez a cesta (e cobra o lance livre)" : "Quem cobra os lances livres",
-    h("select", { onchange: e => { f.sofreu = e.target.value; o.render(); } }, opSofre.map(id => h("option", { value: id, selected: f.sofreu === id }, nm(id))))));
+    h("select", { onchange: e => { f.sofreu = e.target.value; o.render(); } }, opSofre.map(id => h("option", { value: id, selected: f.sofreu === id }, rotCobra(o, est, sofre, id))))));
   // prévia pela regra
   const avisos = [];
   if (!ehTec && fx.n + 1 >= 5) avisos.push(nm(f.quem) + " chega a 5 faltas e sai do jogo.");
@@ -416,15 +413,15 @@ function formSub(o, est, nm, nomes, atl) {
 function fimDoQuarto(o, est) {
   const m = o.j.mesa, q = est.q, i = ORDEM_Q.indexOf(q);
   const pa = (o.j.periodos || []).reduce((t, p) => t + (p.a || 0), 0), pb = (o.j.periodos || []).reduce((t, p) => t + (p.b || 0), 0);
-  pararRelogios(o); posse.rest = 24;
+  pararRelogios(o);
   if (i >= 0 && i < 3) {
-    m.q = ORDEM_Q[i + 1]; o.cron.definir(duracaoQ(m.q)); o.irPeriodo(m.q); marcarRel(o);
+    m.q = ORDEM_Q[i + 1]; o.cron.definir(duracaoQ(m.q)); o.irPeriodo(m.q);
     o.toast("Fim do " + nomeQ(q) + ". " + (q === "2Q" ? "Intervalo de 15 minutos." : "Intervalo de 2 minutos.") + " Faltas de equipe zeradas. " + (est.seta ? "O " + nomeQ(m.q) + " começa com reposição alternada para " + (est.seta === "a" ? o.nomeA : o.nomeB) + "." : ""));
     o.salvar(); return;
   }
   if (pa === pb) {
     const n = "P" + ((o.j.periodos || []).filter(p => /^P/.test(p.n)).length + 1);
-    m.q = n; o.cron.definir(duracaoQ(n)); o.irPeriodo(n, true); marcarRel(o);
+    m.q = n; o.cron.definir(duracaoQ(n)); o.irPeriodo(n, true);
     o.toast("Empate: prorrogação de 5 minutos (intervalo de 2 min). As faltas de equipe continuam as do 4º quarto." + (est.seta ? " Reposição alternada para " + (est.seta === "a" ? o.nomeA : o.nomeB) + "." : ""));
     o.salvar(); return;
   }
@@ -432,16 +429,30 @@ function fimDoQuarto(o, est) {
   o.render();
 }
 
+let fEdit = null, lancesAbertos = false;
 function listaLances(o, est, nm, nomes) {
   const { h, j } = o, m = j.mesa, ev = m.ev || [], ed = o.ed && !o.fim;
   const txt = e => e.t === "f" ? (e.quem === "tec" ? "Técnico" : e.quem === "banco" ? "Banco" : nm(e.quem)) + " · " + (e.dupla ? "falta dupla" : TIPOS[e.tipo].rot.toLowerCase()) + (e.arr ? (e.conv ? " (cesta de " + e.arr + " + 1)" : " (arremesso de " + e.arr + ")") : "") + (e.ll ? " · " + e.ll + " LL" : "")
     : e.t === "ll" ? "Lance livre de " + nm(e.aid) + (e.ok ? " ✓" : " ✗") : e.t === "s" ? "Entra " + nm(e.entra) + ", sai " + nm(e.sai)
     : e.t === "to" ? "Tempo de " + nomes[e.l] : e.t === "pos" ? "Posse alternada para " + nomes[e.l] : "";
-  const ult = ev.slice(-8).map((e, i) => ({ e, k: ev.length - Math.min(8, ev.length) + i })).reverse();
-  const w = h("details", { class: "bq-lances" }, h("summary", { text: "Lances da mesa (" + ev.length + ")" }));
+  const N = 40, ult = ev.slice(-N).map((e, i) => ({ e, k: ev.length - Math.min(N, ev.length) + i })).reverse();
+  const w = h("details", { class: "bq-lances", open: lancesAbertos, ontoggle: e => { lancesAbertos = e.target.open; } }, h("summary", { text: "Lances da mesa (" + ev.length + ")" + (ed ? " · toque numa falta para corrigir o tipo" : "") }));
   if (!ev.length) w.append(h("p", { class: "cap", text: "Nenhum lance registrado ainda." }));
-  w.append(h("ol", { class: "bq-lista", reversed: true }, ult.map(({ e }) => h("li", { class: "bq-li " + (e.t === "f" ? "f t" + e.tipo : e.t), style: e.l ? "--c:" + CORES[e.l].c : null },
-    h("small", { text: nomeQ(e.q) }), h("span", { text: txt(e) })))));
+  const editor = e => {
+    const tec = e.quem === "tec" || e.quem === "banco", tipos = tec ? ["C", "B", "DT"] : ["P", "O", "T", "U", "D"];
+    const salvar = mud => { Object.assign(e, mud); o.toast("Falta corrigida: " + txt(e) + "."); o.salvar(); };
+    return h("div", { class: "bq-fedit" },
+      h("div", { class: "bq-tipos" }, tipos.map(t => h("button", { type: "button", class: "bq-tipo t" + t, "aria-pressed": String(e.tipo === t), onclick: () => salvar({ tipo: t }) }, TIPOS[t].rot))),
+      !tec && h("div", { class: "bq-tipos" }, [[0, false, "Sem arremesso"], [2, false, "Arremesso de 2"], [3, false, "Arremesso de 3"], [2, true, "Cesta de 2 + 1"], [3, true, "Cesta de 3 + 1"]].map(([a, c, t]) =>
+        h("button", { type: "button", class: "bq-tipo", "aria-pressed": String((e.arr || 0) === a && !!e.conv === c), onclick: () => salvar({ arr: a, conv: c }) }, t))),
+      h("p", { class: "cap", text: "Corrige o registro (súmula, estatísticas, desqualificação). Lances livres e pontos já marcados não mudam: ajuste no placar se precisar." }));
+  };
+  w.append(h("ol", { class: "bq-lista", reversed: true }, ult.map(({ e, k }) => {
+    const chave = e.k || "i" + k, aberto = ed && e.t === "f" && fEdit === chave;
+    return h("li", { class: "bq-li " + (e.t === "f" ? "f t" + e.tipo : e.t) + (ed && e.t === "f" ? " clk" : ""), style: e.l ? "--c:" + CORES[e.l].c : null,
+      onclick: ed && e.t === "f" ? ev2 => { if (ev2.target.closest(".bq-fedit")) return; fEdit = aberto ? null : chave; o.render(); } : null },
+      h("small", { text: nomeQ(e.q) }), h("span", { text: txt(e) }), aberto && editor(e));
+  })));
   if (ed && ev.length) w.append(h("button", { type: "button", class: "ghost t-mini", onclick: () => desfazer(o) }, "Desfazer último lance"));
   return w;
 }
@@ -468,7 +479,10 @@ export const faltaRapidaAberta = (jid, aid) => !!(rap && rap.jid === jid && rap.
 const estVazio = q => ({ q, quadra: { a: [], b: [] }, faltas: {}, ll: {}, eqQ: { a: {}, b: {} }, tec: { a: { C: 0, B: 0, D: 0 }, b: { C: 0, B: 0, D: 0 } }, tempos: { a: [], b: [] }, fora: {}, pend: null });
 const qDaFalta = (o, j) => (j.mesa && !semQuinteto(j) && j.mesa.q) || (o.periodo ? o.periodo() : (j.mesa && j.mesa.q) || "1Q");
 // quem pode cobrar: em quadra (mesa com quinteto) ou todos os aptos da equipe
-const cobradores = (o, est, l) => { const q = est.quadra[l] || []; if (q.length) return q; return [...(o.atletas[l] || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999)).filter(a => !est.fora[a.id]).map(a => a.id); };
+// quem pode cobrar: o time todo (quem está em quadra pela mesa vem primeiro), para um erro de substituição não travar o lance livre
+const cobradores = (o, est, l) => { const q = est.quadra[l] || [], todos = [...(o.atletas[l] || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999)).map(a => a.id);
+  return [...q.filter(id => todos.includes(id)), ...todos.filter(id => !q.includes(id))]; };
+const rotCobra = (o, est, l, id) => nomeAtl(o, id) + ((est.quadra[l] || []).includes(id) ? " · em quadra" : "") + (est.fora[id] ? " · " + est.fora[id] : "");
 const nomeAtl = (o, id) => { for (const l of ["a", "b"]) { const a = (o.atletas[l] || []).find(x => x.id === id); if (a) return "nº " + (a.num ?? "–") + " " + a.nome; } return "?"; };
 
 export function faltaRapida(o, aid, l) {
@@ -491,7 +505,7 @@ export function faltaRapida(o, aid, l) {
   if (comArr) w.append(h("div", { class: "bq-tipos" }, [[0, false, "Sem arremesso"], [2, false, "Arremesso de 2 errado"], [3, false, "Arremesso de 3 errado"], [2, true, "Cesta de 2 + 1"], [3, true, "Cesta de 3 + 1"]].map(([a, c, t]) =>
     h("button", { type: "button", class: "bq-tipo", "aria-pressed": String(f.arr === a && f.conv === c), onclick: () => { f.arr = a; f.conv = c; o.render(); } }, t))));
   if (cons.ll || f.conv) w.append(h("label", { class: "t-lbl" }, f.conv ? "Quem fez a cesta (e cobra o lance livre) · " + nomes[sofre] : "Quem cobra os lances livres · " + nomes[sofre],
-    op.length ? h("select", { onchange: e => { f.sofreu = e.target.value; o.render(); } }, op.map(id => h("option", { value: id, selected: f.sofreu === id }, nomeAtl(o, id)))) : h("span", { class: "cap", text: "Cadastre os atletas da outra equipe." })));
+    op.length ? h("select", { onchange: e => { f.sofreu = e.target.value; o.render(); } }, op.map(id => h("option", { value: id, selected: f.sofreu === id }, rotCobra(o, est, sofre, id)))) : h("span", { class: "cap", text: "Cadastre os atletas da outra equipe." })));
   w.append(h("p", { class: "cap t-frap-regra" }, cons.txt, " ", cons.fe ? "Falta de equipe nº " + novaFe + " no " + nomeQ(qFaltas(est.q)) + (novaFe >= 5 ? " (penalidade)." : ".") : "", avisos.map(a => h("b", { class: "bq-av", text: " ⚠ " + a }))));
   w.append(h("div", { class: "t-linha" },
     h("button", { type: "button", class: "danger", disabled: (cons.ll || f.conv) && !f.sofreu, onclick: () => {
@@ -520,7 +534,7 @@ export function llPendente(o) {
     h("div", { class: "t-linha" },
       h("button", { type: "button", class: "bq-llbtn ok", onclick: () => cobrar(o, true) }, "✓ Convertido"),
       h("button", { type: "button", class: "bq-llbtn erro", onclick: () => cobrar(o, false) }, "✗ Errou")),
-    op.length > 1 && h("label", { class: "t-lbl" }, "Quem cobra", h("select", { onchange: e => { m.pend.aid = e.target.value; o.salvar(); } }, op.map(id => h("option", { value: id, selected: id === p.aid }, nomeAtl(o, id))))),
+    op.length > 1 && h("label", { class: "t-lbl" }, "Quem cobra (time todo)", h("select", { onchange: e => { m.pend.aid = e.target.value; o.salvar(); } }, op.map(id => h("option", { value: id, selected: id === p.aid }, rotCobra(o, est, p.l, id))))),
     h("button", { type: "button", class: "ghost t-mini", onclick: () => { m.pend = null; o.toast("Lances livres cancelados."); o.salvar(); } }, "Cancelar lances livres"));
 }
 
@@ -534,6 +548,45 @@ export function tirarFalta(o, aid) {
   if (e.dupla) { const i = ev.findIndex((x, n) => n >= k - 1 && x && x.t === "f" && x.quem === e.dupla && x.dupla === aid); if (i >= 0) ev.splice(i, 1); }
   o.toast("Falta tirada: " + TIPOS[e.tipo].rot.toLowerCase() + " de " + nomeAtl(o, aid) + ".");
   if (e.pts && e.sofreu) o.pontoAtleta(e.sofreu, -e.pts); else o.salvar();
+}
+
+/* ---------- substituição pela lista de atletas (junto do +1/+2/+3 e da falta) ---------- */
+let subR = null; // { jid, l, aid }
+// em quadra pela mesa (null = quinteto ainda não marcado)
+export function emQuadra(j, l) { const est = estado(j); if (!est) return null; const q = est.quadra[l] || []; return q.length ? q : null; }
+export const subRapidaAberta = (jid, aid) => !!(subR && subR.jid === jid && subR.aid === aid);
+export function botaoSub(o, aid, l, cls) {
+  const { h, j } = o, est = estado(j), q = est ? est.quadra[l] || [] : [], dentro = q.includes(aid);
+  const temSub = !!(j.mesa && (j.mesa.ev || []).some(e => e && e.t === "s" && e.l === l));
+  if (q.length < 5 && !temSub) // montando o quinteto pela lista
+    return h("button", { type: "button", class: "t-sb sub" + (dentro ? " dentro" : "") + (cls ? " " + cls : ""), title: "Titular (começa em quadra)", onclick: () => {
+      if (!j.mesa) j.mesa = { q: o.periodo ? o.periodo() : "1Q", ini: { a: [], b: [] }, salto: null, ev: [], pend: null };
+      const ini = j.mesa.ini[l] || (j.mesa.ini[l] = []), i = ini.indexOf(aid);
+      if (i >= 0) ini.splice(i, 1); else if (ini.length < 5) ini.push(aid); else { o.toast("Já são 5 titulares: desmarque um antes."); return; }
+      o.toast((i >= 0 ? "Saiu do quinteto: " : "Titular: ") + nomeAtl(o, aid) + " (" + ini.length + "/5)."); o.salvar(); } }, dentro ? "☑ Titular" : "☐ Titular");
+  return h("button", { type: "button", class: "t-sb sub" + (dentro ? " dentro" : "") + (subRapidaAberta(j.id, aid) ? " aberta" : "") + (cls ? " " + cls : ""),
+    title: dentro ? "Substituir: escolher quem entra" : "Entrar: escolher quem sai",
+    onclick: () => { subR = subRapidaAberta(j.id, aid) ? null : { jid: j.id, l, aid }; o.render(); } }, dentro ? "⇄ Sai" : "⇄ Entra");
+}
+export function painelSub(o, aid, l) {
+  const { h, j } = o; if (!subRapidaAberta(j.id, aid)) return null;
+  const est = estado(j); if (!est) return null;
+  const q = est.quadra[l] || [], dentro = q.includes(aid);
+  const atl = [...(o.atletas[l] || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999));
+  const op = dentro ? atl.filter(a => !q.includes(a.id)) : atl.filter(a => q.includes(a.id));
+  const fx = id => (est.faltas[id] || {}).n || 0;
+  const fazer = outro => {
+    const sai = dentro ? aid : outro, entra = dentro ? outro : aid;
+    if (est.fora[entra]) { o.toast(nomeAtl(o, entra) + " não pode voltar (" + est.fora[entra] + ")."); return; }
+    j.mesa.ev.push({ t: "s", l, sai, entra, q: j.mesa.q || (o.periodo ? o.periodo() : "1Q") });
+    subR = null; o.toast("Entra " + nomeAtl(o, entra) + ", sai " + nomeAtl(o, sai) + "."); o.salvar();
+  };
+  return h("div", { class: "t-subp" },
+    h("b", { text: dentro ? "Quem entra no lugar de " + nomeAtl(o, aid) + "?" : "Quem sai para " + nomeAtl(o, aid) + " entrar?" }),
+    op.length ? h("div", { class: "t-subch" }, op.map(a => h("button", { type: "button", class: "t-subc", disabled: dentro && !!est.fora[a.id], onclick: () => fazer(a.id) },
+      h("b", { text: a.num ?? "–" }), " " + a.nome, h("small", { text: fx(a.id) ? " · " + fx(a.id) + "F" : "" }), est.fora[a.id] ? h("small", { text: " · " + est.fora[a.id] }) : null)))
+      : h("p", { class: "cap", text: dentro ? "Ninguém no banco." : "Ninguém em quadra para sair." }),
+    h("button", { type: "button", class: "ghost t-mini", onclick: () => { subR = null; o.render(); } }, "Cancelar"));
 }
 
 // bolinhas de falta para a lista de atletas da súmula
