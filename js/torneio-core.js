@@ -451,3 +451,9 @@ export function carimbar(base, loc) {
   ll.forEach((arr, i) => { const velhos = new Set((lb[i] || []).map(x => JSON.stringify(x)));
     arr.forEach(x => { if (ehObj(x) && !x.k && !velhos.has(JSON.stringify(x))) x.k = Math.random().toString(36).slice(2, 9); }); });
 }
+
+// números das camisas POR JOGO (j.nums = { aid: nº }): no torneio o número pode mudar de um jogo para outro
+export function numsJogo(atletas, j) {
+  const n = j && j.nums; if (!n || !atletas) return atletas || [];
+  return atletas.map(a => n[a.id] != null ? { ...a, num: n[a.id] } : a);
+}

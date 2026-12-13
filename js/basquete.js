@@ -173,7 +173,10 @@ export function carimbo(j) { return { rr: Math.round(relExato(j).rest * 10) / 10
    dur = { q, p } (segundos por quarto e por prorrogação; padrão = tempos do torneio aberto). */
 const ordQ = n => n === "BO" ? 999 : /^P\d+$/.test(n) ? 4 + Number(n.slice(1)) : (ORDEM_Q.indexOf(n) + 1) || 50;
 export function tempoDeQuadra(j, dur, agora) {
-  const m = j && j.mesa, ini = m && m.ini, temIni = !!(ini && ((ini.a || []).length || (ini.b || []).length));
+  const m = j && j.mesa, ini = m && m.ini;
+  // súmula de papel/sem substituições marcadas: há reserva que entrou (j.fiba.entrou) mas nenhuma substituição = tempo desconhecido
+  const semSubs = !!(ini && !(m.ev || []).some(e => e && e.t === "s") && j.fiba && j.fiba.entrou && Object.keys(j.fiba.entrou).some(id => !(ini.a || []).includes(id) && !(ini.b || []).includes(id)));
+  const temIni = !semSubs && !!(ini && ((ini.a || []).length || (ini.b || []).length));
   const minq = j && j.minq && typeof j.minq === "object" ? j.minq : null;
   if (!temIni && !(minq && Object.keys(minq).length)) return null;
   const D = { q: (dur && dur.q) || TEMPOS.q, p: (dur && dur.p) || TEMPOS.p }, Dq = n => /^P/.test(n) ? D.p : D.q;

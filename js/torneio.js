@@ -137,7 +137,7 @@ export function montarTorneio(ctx) {
     const fmt = s => BQ.fmtMin(s);
     ["a", "b"].forEach(l => {
       const eq = eqDe(j[l]); if (!eq) return;
-      const ats = [...(eq.atletas || [])].sort((x, y) => ((TQ && TQ.seg[y.id]) || 0) - ((TQ && TQ.seg[x.id]) || 0) || (x.num ?? 999) - (y.num ?? 999));
+      const ats = [...C.numsJogo(eq.atletas || [], j)].sort((x, y) => ((TQ && TQ.seg[y.id]) || 0) - ((TQ && TQ.seg[x.id]) || 0) || (x.num ?? 999) - (y.num ?? 999));
       det.append(h("div", { class: "t-tq-eq" }, h("b", { text: eq.nome }),
         h("table", { class: "t-tab" }, h("thead", null, h("tr", null, h("th", { class: "l", text: "Atleta" }), h("th", { text: "Min" }), TQ && TQ.pm && h("th", { text: "+/-" }), h("th", { text: "Pts" }), h("th", { text: "Pts/10 min" }))),
           h("tbody", null, ats.map(a => { const sg = TQ ? TQ.seg[a.id] || 0 : 0, p = (j.stats[a.id] || {}).p || 0, pm = TQ && TQ.pm ? TQ.pm[a.id] : null;
@@ -1243,7 +1243,7 @@ export function montarTorneio(ctx) {
   // ---------- súmula FIBA e relato de ocorrências ----------
   const verModelo = {}; let scoutAberto = false, assAberto = false; let detMesa = false, detAtl = true;
   const tipoSum = j => verModelo[j.id] || j.tipoSumula || T.tipoSumula || "app";
-  const eqObj = id => { const e = eqDe(id) || {}; return { nome: eqNome(id), atletas: e.atletas || [], tecnico: e.tecnico || "", capitao: e.capitao || null }; };
+  const eqObj = (id, j) => { const e = eqDe(id) || {}; return { nome: eqNome(id), atletas: C.numsJogo(e.atletas || [], j), tecnico: e.tecnico || "", capitao: e.capitao || null }; };
   const eqsOc = j => ({ a: { ...eqObj(j.a), atec: ((j.fiba || {}).atec || {}).a || "" }, b: { ...eqObj(j.b), atec: ((j.fiba || {}).atec || {}).b || "" } });
   const garantirMesa = j => { if (!j.mesa) j.mesa = { q: periodoSel || ultimoPeriodo(j), ini: { a: [], b: [] }, salto: null, ev: [], pend: null }; return j.mesa; };
   function dadosFiba(j, ed, fim) {
@@ -1251,7 +1251,7 @@ export function montarTorneio(ctx) {
     const et = T.etapas[j.etapa] || {};
     const salvarF = () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); };
     const qAt = () => (periodoSel && j.periodos.some(p => p.n === periodoSel)) ? periodoSel : ultimoPeriodo(j);
-    return { h, j, T, render, toast, eqA: eqObj(j.a), eqB: eqObj(j.b), marca: marcaT() || ctx.marca, ed, fim, periodo: qAt(),
+    return { h, j, T, render, toast, eqA: eqObj(j.a, j), eqB: eqObj(j.b, j), marca: marcaT() || ctx.marca, ed, fim, periodo: qAt(),
       data: (j.data || et.data || "").split("-").reverse().join("/"), hora: j.hora || et.hora || "", local: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra].filter(Boolean).join(" · "),
       arquivo: ("sumula-fiba-" + eqNome(j.a) + "-x-" + eqNome(j.b)).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase() + ".pdf",
       acoes: {
@@ -1338,15 +1338,15 @@ export function montarTorneio(ctx) {
     R.definirDesqualificados(LIGA_CART ? R.desqualificadosDe(jogos.filter(x => x.id !== j.id)) : []);
     // rodízio (formação, saque, substituições e a piscina com os jogadores) logo abaixo do placar
     if (ROD && j.a && j.b && !j.wo) painel.append(R.painel({ h, j, nomeA: eqNome(j.a), nomeB: eqNome(j.b), ed, fim, toast, render,
-      atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
+      atletas: { a: C.numsJogo((eqDe(j.a) || {}).atletas || [], j), b: C.numsJogo((eqDe(j.b) || {}).atletas || [], j) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, ponto: (l, d) => pontoEquipe(l, d) }));
     // disciplina (advertência, amarelo, vermelho, demora) pelas regras oficiais
     if (ROD && j.a && j.b && !j.wo && (ed || (j.sancoes || []).length)) painel.append(R.painelDisciplina({ h, j, nomeA: eqNome(j.a), nomeB: eqNome(j.b), ed, fim, toast, render,
-      atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
+      atletas: { a: C.numsJogo((eqDe(j.a) || {}).atletas || [], j), b: C.numsJogo((eqDe(j.b) || {}).atletas || [], j) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, ponto: (l, d) => pontoEquipe(l, d) }));
     // mesa do basquete (quinteto, faltas, lances livres, tempos, posse alternada, relógios) logo abaixo do placar
     const oMesa = (MESA && j.a && j.b && !j.wo) ? { h, j, ed, fim, nomeA: eqNome(j.a), nomeB: eqNome(j.b), toast, render,
-      atletas: { a: ((eqDe(j.a) || {}).atletas || []), b: ((eqDe(j.b) || {}).atletas || []) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
+      atletas: { a: C.numsJogo((eqDe(j.a) || {}).atletas || [], j), b: C.numsJogo((eqDe(j.b) || {}).atletas || [], j) }, capitaes: { a: (eqDe(j.a) || {}).capitao || null, b: (eqDe(j.b) || {}).capitao || null }, tecnicos: { a: (eqDe(j.a) || {}).tecnico || "", b: (eqDe(j.b) || {}).tecnico || "" },
       salvar: () => { if (j.status === "agendado") j.status = "andamento"; salvarSumula(true); }, pontoAtleta: (aid, d) => pontoAtleta(aid, d),
       cron,
       irPeriodo: (n, criar) => { if (criar && !j.periodos.some(p => p.n === n)) j.periodos.push({ n, a: 0, b: 0 }); periodoSel = n; },
@@ -1401,7 +1401,7 @@ export function montarTorneio(ctx) {
       temQuadra && h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: ordemQuadra, onchange: e => { ordemQuadra = e.target.checked; render(); } }), "Em quadra primeiro")));
     const TQ = MESA && j.a && j.b && !j.wo ? BQ.tempoDeQuadra(j) : null;
     const listaDe = l => {
-      const eq = eqDe(j[l]), quadraL = oMesa ? BQ.emQuadra(j, l) : null, r0 = res(j);
+      const eq0 = eqDe(j[l]), eq = eq0 ? { ...eq0, atletas: C.numsJogo(eq0.atletas, j) } : eq0, quadraL = oMesa ? BQ.emQuadra(j, l) : null, r0 = res(j);
       const ats = [...((eq && eq.atletas) || [])].sort((x, y) => (quadraL && ordemQuadra ? (quadraL.includes(y.id) - quadraL.includes(x.id)) : 0) || (x.num ?? 999) - (y.num ?? 999));
       const lista = h("div", { class: "t-satl" + (LADO ? " t-satl-col" : ""), style: LADO ? "--c:" + BQ.CORES[l].c : null });
       if (LADO) lista.append(h("div", { class: "t-satl-cab" }, eqTag(j[l]), h("b", { text: BIR ? (l === "a" ? r0.sa : r0.sb) : (l === "a" ? r0.pa : r0.pb) })));

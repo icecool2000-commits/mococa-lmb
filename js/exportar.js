@@ -828,7 +828,7 @@ async function salvarXL(wb, nome) {
 /* ======================= SÚMULA DE UMA PARTIDA ======================= */
 function dadosSumula(T, j, esporte) {
   const BIR = esporte === "biribol", r = C.resultado(esporte, j), et = (T.etapas || [])[j.etapa] || {};
-  const eq = id => (T.equipes || []).find(e => e.id === id) || { nome: "?", atletas: [] };
+  const eq = id => { const e = (T.equipes || []).find(e => e.id === id) || { nome: "?", atletas: [] }; return j.nums ? { ...e, atletas: C.numsJogo(e.atletas, j) } : e; }; // nº da camisa do jogo
   const MS = !BIR && j.mesa ? resumoMesa(j) : null;
   // ⏱ tempo de quadra (mesa: titulares + substituições com o relógio, ou corrigido à mão) e +/-
   const TQ = !BIR ? tempoDeQuadra(j, { q: Math.round((Number(T.minQuarto) > 0 ? Number(T.minQuarto) : 10) * 60), p: Math.round((Number(T.minProrrog) > 0 ? Number(T.minProrrog) : 5) * 60) }) : null;
