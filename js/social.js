@@ -57,7 +57,7 @@ const tela = (W, H) => { const c = document.createElement("canvas"); c.width = W
 function dadosJogo(x) {
   const { T, j, esporte } = x, BIR = esporte === "biribol", r = C.resultado(esporte, j);
   const eq = id => (T.equipes || []).find(e => e.id === id) || { nome: "—", atletas: [] };
-  const A = eq(j.a), B = eq(j.b), et = (T.etapas || [])[j.etapa] || {};
+  const nj = e => ({ ...e, atletas: C.numsJogo(e.atletas || [], j) }), A = nj(eq(j.a)), B = nj(eq(j.b)), et = (T.etapas || [])[j.etapa] || {};
   const parc = BIR ? (j.sets || []).filter(s => s && (s.a || s.b)).map(s => (s.a || 0) + "–" + (s.b || 0))
     : (j.periodos || []).filter(p => p && (p.a || p.b) && p.n !== "BO").map(p => (p.n || "") + " " + (p.a || 0) + "–" + (p.b || 0));
   const atl = aid => { for (const e of [A, B]) { const a = (e.atletas || []).find(z => z.id === aid); if (a) return { ...a, eq: e }; } return null; };
@@ -133,6 +133,61 @@ async function arteCraque(x, d) {
     texto(g, String(v), bx + bw / 2, by + 98, bw - 20, 84, { fam: ANTON, cor: rgb(cor2) }); texto(g, r2, bx + bw / 2, by + 136, bw - 20, 26, { peso: 700, cor: "rgba(255,255,255,.8)" }); });
   const of = (x.pats || [])[0];
   if (of && of.logo) { const lg = await img(of.logo); g.save(); rr(g, W - 330, 50, 280, 110, 16); g.fillStyle = "#fff"; g.fill(); g.restore(); texto(g, "OFERECIDO POR", W - 190, 76, 260, 16, { peso: 700, cor: "#777" }); conter(g, lg, W - 320, 84, 260, 68); }
+  return c;
+}
+/* ---------- destaques da partida de cada equipe (1080x1350) ---------- */
+// até 3 atletas da equipe que mais produziram no jogo (pontos, depois cestas de 3/bloqueios/tocos e assistências)
+function destaquesDe(d, e) {
+  const ids = new Set((e.atletas || []).map(a => a.id));
+  return Object.keys(d.st).filter(id => ids.has(id)).map(id => { const s = d.st[id] || {}; return { id, a: { ...(e.atletas.find(a => a.id === id)), eq: e }, s, v: s.p || 0, x: (s.c3 || 0) + (s.b || 0) + (s.as || 0) }; })
+    .filter(c => c.v > 0 || (c.s.b || 0) + (c.s.as || 0) > 0).sort((a, b) => b.v - a.v || b.x - a.x).slice(0, 3);
+}
+const partesNome = nome => { const ap = String(nome || "").trim().match(/^(.*?)\s*\((.+)\)\s*$/), ps = String(ap ? ap[1] : nome || "").trim().split(/\s+/);
+  return ap ? { cima: ap[1], grande: "“" + ap[2] + "”" } : ps.length > 1 ? { cima: ps.slice(0, -1).join(" "), grande: ps[ps.length - 1] } : { cima: "", grande: ps[0] || "?" }; };
+async function arteDestaques(x, d, lado) {
+  const e = lado === "a" ? d.A : d.B, lista = destaquesDe(d, e); if (!lista.length) return null;
+  const W = 1080, H = 1350, [c, g] = tela(W, H), m = x.marca || {};
+  const c0 = hex2(e.cor1 || m.cor), cor = luz(c0) > 0.6 ? mist(c0, [0, 0, 0], 0.55) : c0, cor2 = hex2(e.cor2 || m.destaque), dourT = luz(cor2) < 0.25 ? hex2(m.destaque || "#f6d20b") : cor2, dour = rgb(dourT), tDour = luz(dourT) > 0.6 ? "#111" : "#fff";
+  const gr = g.createLinearGradient(0, 0, W * 0.25, H); gr.addColorStop(0, rgb(mist(cor, [255, 255, 255], 0.1))); gr.addColorStop(0.5, rgb(cor)); gr.addColorStop(1, rgb(mist(cor, [0, 0, 0], 0.72)));
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.save(); g.globalAlpha = 0.07; g.strokeStyle = "#fff"; g.lineWidth = 4; for (let k = -H; k < W; k += 40) { g.beginPath(); g.moveTo(k, H); g.lineTo(k + H * 0.5, 0); g.stroke(); } g.restore();
+  const esc = await img(e.escudo);
+  if (esc) { g.save(); g.globalAlpha = 0.1; conter(g, esc, W - 620, 120, 700, 700); g.restore(); }
+  // título
+  g.save(); rr(g, 50, 60, 640, 96, 20); g.fillStyle = dour; g.fill(); g.restore();
+  texto(g, "DESTAQUES DA PARTIDA", 370, 128, 600, 58, { fam: ANTON, cor: tDour });
+  if (esc) conter(g, esc, W - 200, 44, 150, 150); else escudoOuInicial(g, null, e.nome, W - 125, 119, 70, rgb(mist(cor, [0, 0, 0], 0.3)));
+  texto(g, e.nome.toUpperCase(), 56, 236, W - 300, 54, { fam: ANTON, al: "left", sombra: 8 });
+  const ven = d.venc === lado, emp = !d.venc, pl = d.A.nome + " " + d.pa + " x " + d.pb + " " + d.B.nome;
+  texto(g, (ven ? "VITÓRIA" : emp ? "EMPATE" : "DERROTA") + " · " + pl, 58, 290, W - 120, 30, { peso: 600, al: "left", cor: ven ? dour : "rgba(255,255,255,.85)" });
+  texto(g, [x.T.nome, d.fase, d.data].filter(Boolean).join(" · "), 58, 330, W - 120, 24, { peso: 500, al: "left", cor: "rgba(255,255,255,.65)" });
+  // cartões dos atletas
+  const n = lista.length, gap = 24, cw = Math.min(400, (W - 100 - gap * 2) / 3), x0 = (W - (cw * n + gap * (n - 1))) / 2, top = 380, chh = H - top - 190;
+  const fotos = await Promise.all(lista.map(l => x.fotoDe ? x.fotoDe(l.id).catch(() => null).then(img) : null));
+  lista.forEach((l, i) => {
+    const bx = x0 + i * (cw + gap), a = l.a, s = l.s, mvp = d.mvp && d.mvp.id === l.id;
+    g.save(); rr(g, bx, top, cw, chh, 26); g.fillStyle = "rgba(0,0,0,.28)"; g.fill(); g.lineWidth = mvp ? 6 : 2; g.strokeStyle = mvp ? dour : "rgba(255,255,255,.22)"; g.stroke();
+    g.clip();
+    const fh = chh - 350;
+    g.save(); g.globalAlpha = 0.16; texto(g, a.num != null && a.num !== "" ? String(a.num) : "★", bx + cw / 2, top + fh * 0.86, cw, fh * 0.8, { fam: ANTON }); g.restore();
+    const ft = fotos[i];
+    if (ft) { const k = Math.min((fh - 20) / ft.height, (cw * 1.05) / ft.width), w = ft.width * k, h2 = ft.height * k; g.save(); g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 24; g.drawImage(ft, bx + cw / 2 - w / 2, top + fh - h2 + 10, w, h2); g.restore(); }
+    else { g.fillStyle = "rgba(255,255,255,.12)"; g.beginPath(); g.arc(bx + cw / 2, top + fh * 0.55, cw * 0.3, 0, Math.PI * 2); g.fill(); texto(g, (a.nome || "?").slice(0, 1).toUpperCase(), bx + cw / 2, top + fh * 0.55 + cw * 0.12, cw * 0.5, cw * 0.34, { fam: ANTON, cor: "rgba(255,255,255,.55)" }); }
+    const sb = g.createLinearGradient(0, top + fh - 160, 0, top + fh + 40); sb.addColorStop(0, "rgba(0,0,0,0)"); sb.addColorStop(1, "rgba(0,0,0,.75)"); g.fillStyle = sb; g.fillRect(bx, top + fh - 160, cw, 200);
+    g.restore();
+    // posição / craque
+    g.save(); rr(g, bx + 16, top + 16, mvp ? 150 : 62, 50, 14); g.fillStyle = mvp ? dour : "rgba(0,0,0,.55)"; g.fill(); g.restore();
+    texto(g, mvp ? "⭐ CRAQUE" : (i + 1) + "º", bx + 16 + (mvp ? 75 : 31), top + 52, mvp ? 136 : 56, 26, { peso: 700, cor: mvp ? tDour : "#fff" });
+    const nm = partesNome(a.nome); let y = top + fh + 6;
+    if (nm.cima) texto(g, nm.cima.toUpperCase(), bx + cw / 2, y + 30, cw - 24, 24, { peso: 500, cor: "rgba(255,255,255,.85)" });
+    texto(g, nm.grande.toUpperCase(), bx + cw / 2, y + 84, cw - 24, 50, { fam: ANTON, sombra: 6 });
+    texto(g, String(s.p || 0), bx + cw / 2, y + 188, cw - 40, 104, { fam: ANTON, cor: dour, sombra: 8 });
+    texto(g, "PONTOS", bx + cw / 2, y + 222, cw - 40, 24, { peso: 700, cor: "rgba(255,255,255,.8)" });
+    const mini = d.BIR ? [["BLOQ", s.b || 0], ["AST", s.as || 0]] : [["3PT", s.c3 || 0], ["LL", s.c1 || 0], ["AST", s.as || 0], ["TOCOS", s.b || 0]];
+    const vis = mini.filter(([, v]) => v > 0).slice(0, 3), mw = (cw - 32) / Math.max(1, vis.length);
+    if (vis.length) vis.forEach(([r2, v], k) => { const mx = bx + 16 + k * mw; texto(g, String(v), mx + mw / 2, y + 282, mw - 8, 44, { fam: ANTON }); texto(g, r2, mx + mw / 2, y + 310, mw - 8, 18, { peso: 700, cor: "rgba(255,255,255,.7)" }); });
+  });
+  await faixaPat(g, W, H, x.pats, m);
   return c;
 }
 /* ---------- classificação (1080x1350) ---------- */
@@ -241,6 +296,8 @@ export async function gerarArtes(x) {
   await add("story", "Resultado (story) – " + pl, await arteResultado(x, d, true), leg);
   await add("feed", "Resultado (feed) – " + pl, await arteResultado(x, d, false), leg);
   await add("craque", "Craque do jogo – " + (d.mvp ? d.mvp.a.nome : ""), await arteCraque(x, d), d.mvp ? "⭐ Craque do jogo: " + d.mvp.a.nome + " (" + d.mvp.a.eq.nome + ") – " + d.mvp.v + " pontos\n" + pl + "\n" + cab + tag : "");
+  for (const l of ["a", "b"]) { const e = l === "a" ? d.A : d.B, ls = destaquesDe(d, e);
+    await add("destaques", "Destaques – " + e.nome, await arteDestaques(x, d, l), ls.length ? "🔥 Destaques de " + e.nome + ": " + ls.map(z => z.a.nome + " (" + (z.s.p || 0) + " pts)").join(", ") + "\n" + pl + "\n" + cab + tag : ""); }
   await add("classificacao", "Classificação – " + (d.et.nome || x.T.nome), await arteClassificacao(x, d), "📊 Classificação atualizada depois de " + pl + "\n" + cab + tag);
   await add("chave", "Chave – " + (d.et.nome || x.T.nome), await arteChave(x, d), "🏆 Chave atualizada: " + pl + "\n" + cab + tag);
   return out;
@@ -268,14 +325,14 @@ export function painelArtes(ctx) {
   const box = hh("details", { class: "t-card soc-artes" }); let estado = cache[ctx.chave] || null, gerando = false;
   const pintar = () => {
     const ab = box.open; box.textContent = ""; box.open = ab;
-    box.append(hh("summary", null, "📸 Artes para as redes (resultado, craque, classificação e chave)"));
+    box.append(hh("summary", null, "📸 Artes para as redes (resultado, craque, destaques, classificação e chave)"));
     if (gerando) { box.append(hh("p", { class: "cap", text: "Montando as artes…" })); return; }
     if (!estado) { box.append(hh("p", { class: "cap", text: "O app monta sozinho as artes do jogo no formato do Instagram (story e feed)." }), hh("button", { type: "button", onclick: gerar }, "Gerar as artes")); return; }
     box.append(hh("div", { class: "soc-grade" }, estado.map(a => {
       if (!a.url) a.url = URL.createObjectURL(a.blob);
       const arq = nomeArq(a.titulo) + ".jpg";
       return hh("figure", { class: "soc-fig soc-" + a.tipo }, hh("img", { src: a.url, alt: a.titulo, loading: "lazy" }), hh("figcaption", null,
-        hh("b", { text: { story: "Story", feed: "Feed", craque: "Craque do jogo", classificacao: "Classificação", chave: "Chave" }[a.tipo] || a.tipo }),
+        hh("b", { text: { story: "Story", feed: "Feed", craque: "Craque do jogo", destaques: a.titulo.replace(/^Destaques – /, "Destaques: "), classificacao: "Classificação", chave: "Chave" }[a.tipo] || a.tipo }),
         hh("div", { class: "soc-bts" }, hh("button", { type: "button", class: "t-mini", onclick: () => compartilhar(a.blob, arq, a.legenda, ctx.toast) }, "Compartilhar"),
           hh("button", { type: "button", class: "ghost t-mini", onclick: () => baixar(a.blob, arq) }, "Baixar"))));
     })), hh("p", { class: "cap", text: "Compartilhar abre o Instagram/WhatsApp do celular com a imagem; a legenda já vai copiada, é só colar." }),
