@@ -7,7 +7,7 @@ import { montarMidias, guardarArquivo } from "./midias.js";
 import * as PAT from "./patrocinio.js";
 import * as SOC from "./social.js";
 import { getDoc, runTransaction, deleteField } from "./contingencia.js";
-import { montarAoVivo } from "./aovivo.js";
+import { montarAoVivo, cartaoLinksObs } from "./aovivo.js";
 import * as R from "./rodizio.js";
 import * as BQ from "./basquete.js";
 import * as FB from "./fiba.js";
@@ -1457,7 +1457,8 @@ export function montarTorneio(ctx) {
       no.length ? h("p", { class: "cap", text: no.map(t => t.nome).join(", ") + ": placar, quadra e cards já seguem esta súmula. Pode mandar os cards antes da bola ao alto." })
         : h("p", { class: "cap", text: "Comece a live agora, antes da bola ao alto: o placar fica 0 x 0 e você já manda os cards (VS das equipes, capitães, jogadores) pela aba Ao vivo." }),
       h("div", { class: "t-linha" }, txs.filter(t => !(t.vivo && t.jogoId === j.id)).map(botao),
-        h("button", { type: "button", class: "ghost", onclick: irAoVivo }, "Abrir Ao vivo (cards e link do placar)")));
+        h("button", { type: "button", class: "ghost", onclick: irAoVivo }, "Abrir Ao vivo (cards e link do placar)")),
+      txs.map(t => cartaoLinksObs(t.app, t.n, esporte, toast, { h, aberto: !no.length && t.n === 1, nome: txs.length > 1 ? t.nome : "" })));
   }
 
   /* ---------- ⭐ lance bom e artes para as redes ---------- */

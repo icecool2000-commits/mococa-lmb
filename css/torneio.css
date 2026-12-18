@@ -694,3 +694,9 @@ html.tela-pc .t-duas{gap:14px}
 .hl-fortes{margin:0;padding-left:18px;font-size:.88rem}
 .hl-mom{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
 .soc-mvp img,.soc-selecao img,.soc-premios img,.soc-equipes img{aspect-ratio:1080/1350}
+/* links do placar.html para o PRISM/OBS (aba Ao vivo e súmula) */
+.av-links { display: grid; gap: .6rem; }
+.av-links .av-link { display: grid; gap: .3rem; padding: .5rem 0; border-top: 1px solid rgba(127,127,127,.2); }
+.av-links .av-link input { width: 100%; font-size: .78rem; min-width: 0; }
+.av-links .av-link-t { overflow-wrap: anywhere; }
+.t-live .av-links { margin-top: .6rem; }

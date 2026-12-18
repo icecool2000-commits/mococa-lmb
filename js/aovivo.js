@@ -218,6 +218,29 @@ const txtPlacar = p => !p ? null : p.grande.join(" x ") + (!p.fim && p.rotGrande
    placar da live (placar.html?app={app}&tx={n}), cards, simulação e histórico próprios. ao_vivo/{app}.nTx = quantas existem.
    segue = "Piscina 1": quando um jogo daquela piscina/quadra começa na súmula, a transmissão troca para ele sozinha. */
 export const docTx = (app, n) => n > 1 ? app + "-tx" + n : app;
+// links do placar.html para o PRISM/OBS (mesmos da aba Ao vivo), prontos antes de a transmissão começar
+export function linksObs(app, n, esporte) {
+  let base = "placar.html?app=" + app + (n > 1 ? "&tx=" + n : "");
+  try { base = new URL(base, location.href).href; } catch (e) {}
+  const bir = esporte === "biribol";
+  return [
+    [bir ? "Placar + rodízio à direita" : "Placar + quadra à direita", base + (bir ? "&rodizio=1&quadrapos=dir&quadraop=20" : "&quadra=1&quadrapos=dir&quadraop=20"), "Fonte 1 · tela cheia 1920x1080"],
+    ["Cards dos jogadores", base + "&so=card", "Fonte 2 · tela cheia 1920x1080, por cima do placar"],
+    [bir ? "Tudo junto (placar + rodízio + cards)" : "Tudo junto (placar + quadra + cards)", base + (bir ? "&rodizio=1&quadrapos=dir&quadraop=20" : "&quadra=1&quadrapos=dir&quadraop=20") + "&card=1", "Uma fonte só, no lugar das duas acima"],
+    ["Só o placar", base, "Opcional"]];
+}
+export function cartaoLinksObs(app, n, esporte, toast, opts) {
+  opts = opts || {}; const h = opts.h || hLocal;
+  const copiar = (u, r) => { const ok = () => toast(r + ": link copiado."); try { navigator.clipboard.writeText(u).then(ok, () => toast(u)); } catch (e) { toast(u); } };
+  return h("details", { class: "t-card av-links", open: opts.aberto !== false },
+    h("summary", { text: "🔗 Links para o PRISM / OBS" + (opts.nome ? " · " + opts.nome : "") }),
+    h("p", { class: "cap", text: "Já pode configurar o PRISM antes do jogo: os links não mudam. Sem transmissão no ar eles mostram só a faixa com o logo (ou nada, nos cards); quando você começar a live com o jogo, o placar e os cards aparecem sozinhos. No PRISM: Widget › Web, cole o link e deixe em tela cheia (16:9)." },),
+    ...linksObs(app, n, esporte).map(([r, u, dica]) => h("div", { class: "av-link" },
+      h("div", { class: "av-link-t" }, h("b", { text: r }), h("small", { class: "cap", text: " · " + dica })),
+      h("input", { readonly: true, value: u, onfocus: e => e.target.select() }),
+      h("div", { class: "t-linha" }, h("button", { type: "button", class: "ghost t-mini", onclick: () => copiar(u, r) }, "Copiar"),
+        h("a", { class: "av-btn ghost t-mini", href: u, target: "_blank", rel: "noopener" }, "Abrir")))));
+}
 export function montarAoVivo(ctx) {
   const h = ctx.h || hLocal, { db, toast } = ctx, { doc, onSnapshot, setDoc } = ctx.fs, BASE = ctx.app;
   const insts = {}, MAX = 4, lsK = "av-tx:" + BASE;
@@ -285,7 +308,7 @@ export function montarAoVivo(ctx) {
     return n;
   }
   // súmula: transmitir um jogo já (mesmo antes da bola ao alto), para os cards e o placar entrarem na live desde o aquecimento
-  const transmissoes = () => [...Array(nTx)].map((_, i) => i + 1).map(n => { const E = insts[n] && insts[n].estado(); return { n, nome: nomeTx(n), vivo: !!(E && E.aoVivo), jogoId: E && E.aoVivo ? E.jogoId || null : null, sim: !!(E && (E.sim || E.simBq)) }; });
+  const transmissoes = () => [...Array(nTx)].map((_, i) => i + 1).map(n => { const E = insts[n] && insts[n].estado(); return { n, app: BASE, nome: nomeTx(n), vivo: !!(E && E.aoVivo), jogoId: E && E.aoVivo ? E.jogoId || null : null, sim: !!(E && (E.sim || E.simBq)) }; });
   async function transmitirJogo(T, j, n) {
     const E = insts[n] && insts[n].estado(), vivoAntes = !!(E && E.aoVivo), eq = id => (T.equipes || []).find(e => e.id === id) || {};
     const d = { aoVivo: true, col: ctx.col, torneioId: T.id, torneioNome: T.nome, jogoId: j.id, nomeA: eq(j.a).nome || null, nomeB: eq(j.b).nome || null,
@@ -399,7 +422,7 @@ function montarTx(ctx) {
       ...hist.filter(x => !x.simulacao).map(x => ({ tr: x.inicio, titulo: x.titulo, fim: x.fim, videoId: x.videoId || null, lances: x.lances || [] }))]); boxDin.append(momentos.el); }
     const { T: tA, js: jA } = jogosDisponiveis(), chave = podeEditar() + "|" + (tA ? tA.id : "") + "|" + jA.map(j => j.id).join(",");
     if (chave !== chaveEditor) { chaveEditor = chave; painelSujo = true; }
-    if (painelSujo) { painelSujo = false; boxEditor.textContent = ""; if (podeEditar()) boxEditor.append(...[E && E.aoVivo && (E.sim || E.simBq) ? null : painelEditor(), CARDS ? cartaoCards() : null, !MANUAL && esporte === "biribol" && !(E && E.aoVivo && E.sim) ? cartaoSim() : null, esporte !== "biribol" && !(E && E.aoVivo && E.simBq) ? cartaoSimBq() : null, cartaoCanal(), cartaoOverlay()].filter(Boolean)); } // append nativo escreveria "null"
+    if (painelSujo) { painelSujo = false; boxEditor.textContent = ""; if (podeEditar()) boxEditor.append(...[cartaoLinksObs(ctx.appBase || APP, ctx.tx || 1, esporte, toast, { h, aberto: !(E && E.aoVivo) }), E && E.aoVivo && (E.sim || E.simBq) ? null : painelEditor(), CARDS ? cartaoCards() : null, !MANUAL && esporte === "biribol" && !(E && E.aoVivo && E.sim) ? cartaoSim() : null, esporte !== "biribol" && !(E && E.aoVivo && E.simBq) ? cartaoSimBq() : null, cartaoCanal(), cartaoOverlay()].filter(Boolean)); } // append nativo escreveria "null"
     if (CARDS) desenharCards();
   }
 
