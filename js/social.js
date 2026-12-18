@@ -303,6 +303,131 @@ export async function gerarArtes(x) {
   return out;
 }
 
+/* ---------- ⭐ highlights do torneio (MVP, seleção, prêmios e equipes) ---------- */
+// hl = calcular() de highlights.js; x = { T, esporte, marca, fotoDe, pats, hashtags, rot ("do torneio" / "do dia 13/12"), sub }
+const f1 = v => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",");
+function fundoEq(g, W, H, c0) {
+  const cor = luz(c0) > 0.6 ? mist(c0, [0, 0, 0], 0.55) : c0, gr = g.createLinearGradient(0, 0, W * 0.25, H);
+  gr.addColorStop(0, rgb(mist(cor, [255, 255, 255], 0.1))); gr.addColorStop(0.5, rgb(cor)); gr.addColorStop(1, rgb(mist(cor, [0, 0, 0], 0.72)));
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.save(); g.globalAlpha = 0.07; g.strokeStyle = "#fff"; g.lineWidth = 4; for (let k = -H; k < W; k += 40) { g.beginPath(); g.moveTo(k, H); g.lineTo(k + H * 0.5, 0); g.stroke(); } g.restore();
+  return cor;
+}
+const ouro = (m, c2) => { const d = c2 && luz(c2) >= 0.25 ? c2 : hex2(m.destaque || "#f6d20b"); return { d, css: rgb(d), txt: luz(d) > 0.6 ? "#111" : "#fff" }; };
+function faixaTitulo(g, txt, x0, y0, w, O) { g.save(); rr(g, x0, y0, w, 96, 20); g.fillStyle = O.css; g.fill(); g.restore(); texto(g, txt, x0 + w / 2, y0 + 68, w - 40, 58, { fam: ANTON, cor: O.txt }); }
+async function arteMVP(x, hl) {
+  const p = hl.premios.find(z => z.chave === "mvp"); if (!p) return null;
+  const a = p.a, W = 1080, H = 1350, [c, g] = tela(W, H), m = x.marca || {}, O = ouro(m, hex2(a.e.cor2 || m.destaque));
+  fundoEq(g, W, H, hex2(a.e.cor1 || m.cor));
+  g.save(); g.globalAlpha = 0.14; texto(g, a.num != null && a.num !== "" ? String(a.num) : "★", W * 0.62, 900, 900, 760, { fam: ANTON }); g.restore();
+  const foto = x.fotoDe ? await img(await x.fotoDe(a.id).catch(() => null)) : null;
+  if (foto) { const hh2 = 980, k = hh2 / foto.height, w = foto.width * k; g.save(); g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = 40; g.drawImage(foto, W * 0.58 - w / 2, H - 330 - hh2 + 40, w, hh2); g.restore(); }
+  else { g.fillStyle = "rgba(255,255,255,.12)"; g.beginPath(); g.arc(W * 0.6, 560, 230, 0, Math.PI * 2); g.fill(); texto(g, (a.nome || "?").slice(0, 1).toUpperCase(), W * 0.6, 650, 300, 260, { fam: ANTON, cor: "rgba(255,255,255,.5)" }); }
+  faixaTitulo(g, (hl.BIR ? "CRAQUE " : "MVP ") + (x.rot || "do torneio").toUpperCase(), 50, 60, 620, O);
+  texto(g, x.T.nome || "", 56, 206, W * 0.62, 30, { peso: 600, al: "left", cor: "rgba(255,255,255,.85)" });
+  texto(g, x.sub || "", 56, 248, W * 0.62, 26, { peso: 500, al: "left", cor: "rgba(255,255,255,.65)" });
+  const sombra = g.createLinearGradient(0, H - 520, 0, H); sombra.addColorStop(0, "rgba(0,0,0,0)"); sombra.addColorStop(1, "rgba(0,0,0,.85)"); g.fillStyle = sombra; g.fillRect(0, H - 520, W, 520);
+  const nm = partesNome(a.nome);
+  if (nm.cima) texto(g, nm.cima.toUpperCase(), 60, H - 352, W - 120, 44, { peso: 500, al: "left" });
+  texto(g, nm.grande.toUpperCase(), 56, H - 236, W - 260, 120, { fam: ANTON, al: "left", sombra: 10 });
+  const esc = await img(a.e.escudo); if (esc) conter(g, esc, W - 190, H - 360, 130, 130);
+  const pj = v => f1(v / a.jogos);
+  const itens = hl.BIR ? [["PTS/J", pj(a.p)], ["BLOQ", a.b], ["AST", a.as], ["JOGOS", a.jogos]]
+    : [["PTS/J", pj(a.p)], ...(a.reb ? [["REB/J", pj(a.reb)]] : [["3PT", a.c3]]), ["AST/J", pj(a.as)], ["JOGOS", a.jogos]];
+  const bw = (W - 120 - (itens.length - 1) * 16) / itens.length;
+  itens.forEach(([r2, v], i) => { const bx = 60 + i * (bw + 16), by = H - 200; g.save(); rr(g, bx, by, bw, 150, 18); g.fillStyle = "rgba(255,255,255,.12)"; g.fill(); g.restore();
+    texto(g, String(v), bx + bw / 2, by + 98, bw - 20, 80, { fam: ANTON, cor: O.css }); texto(g, r2, bx + bw / 2, by + 136, bw - 20, 26, { peso: 700, cor: "rgba(255,255,255,.8)" }); });
+  const of = (x.pats || [])[0];
+  if (of && of.logo) { const lg = await img(of.logo); g.save(); rr(g, W - 330, 50, 280, 110, 16); g.fillStyle = "#fff"; g.fill(); g.restore(); texto(g, "OFERECIDO POR", W - 190, 76, 260, 16, { peso: 700, cor: "#777" }); conter(g, lg, W - 320, 84, 260, 68); }
+  return c;
+}
+async function arteSelecao(x, hl) {
+  const sel = hl.selecao; if (sel.length < 2) return null;
+  const W = 1080, H = 1350, [c, g] = tela(W, H), m = x.marca || {}, O = ouro(m, null);
+  fundo(g, W, H, m);
+  faixaTitulo(g, "SELEÇÃO " + (x.rot || "do torneio").toUpperCase(), 50, 56, W - 100, O);
+  texto(g, [x.T.nome, x.sub].filter(Boolean).join(" · "), W / 2, 206, W - 100, 28, { peso: 600, cor: "rgba(255,255,255,.8)" });
+  const fotos = await Promise.all(sel.map(a => x.fotoDe ? x.fotoDe(a.id).catch(() => null).then(img) : null)), escs = await Promise.all(sel.map(a => img(a.e.escudo)));
+  const linhas = sel.length === 5 ? [sel.slice(0, 2), sel.slice(2)] : sel.length === 4 ? [sel.slice(0, 2), sel.slice(2)] : [sel];
+  const top0 = 250, bot = x.pats && x.pats.some(p => p && p.logo) ? 160 : 70, lh = (H - top0 - bot - 24 * (linhas.length - 1)) / linhas.length; let k = 0;
+  linhas.forEach((ln, li) => {
+    const n = ln.length, gap = 22, cw = Math.min(330, (W - 80 - gap * (n - 1)) / n), x0 = (W - (cw * n + gap * (n - 1))) / 2, y0 = top0 + li * (lh + 24);
+    ln.forEach((a, i) => {
+      const bx = x0 + i * (cw + gap), ft = fotos[k], es = escs[k], idx = k++, cor = hex2(a.e.cor1 || m.cor);
+      g.save(); rr(g, bx, y0, cw, lh, 24); const gr = g.createLinearGradient(0, y0, 0, y0 + lh); gr.addColorStop(0, rgb(mist(cor, [255, 255, 255], 0.08), 0.95)); gr.addColorStop(1, rgb(mist(cor, [0, 0, 0], 0.65), 0.95)); g.fillStyle = gr; g.fill();
+      g.lineWidth = idx === 0 ? 6 : 2; g.strokeStyle = idx === 0 ? O.css : "rgba(255,255,255,.25)"; g.stroke(); g.clip();
+      const fh = lh - 150;
+      if (es) { g.save(); g.globalAlpha = 0.14; conter(g, es, bx + cw * 0.1, y0 + 20, cw * 0.8, fh * 0.8); g.restore(); }
+      if (ft) { const kk = Math.min((fh - 10) / ft.height, cw * 1.05 / ft.width), w = ft.width * kk, h2 = ft.height * kk; g.save(); g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 20; g.drawImage(ft, bx + cw / 2 - w / 2, y0 + fh - h2 + 8, w, h2); g.restore(); }
+      else { g.fillStyle = "rgba(255,255,255,.14)"; g.beginPath(); g.arc(bx + cw / 2, y0 + fh * 0.55, cw * 0.28, 0, Math.PI * 2); g.fill(); texto(g, (a.nome || "?").slice(0, 1).toUpperCase(), bx + cw / 2, y0 + fh * 0.55 + cw * 0.11, cw * 0.5, cw * 0.3, { fam: ANTON, cor: "rgba(255,255,255,.55)" }); }
+      const sb = g.createLinearGradient(0, y0 + fh - 120, 0, y0 + lh); sb.addColorStop(0, "rgba(0,0,0,0)"); sb.addColorStop(0.45, "rgba(0,0,0,.7)"); sb.addColorStop(1, "rgba(0,0,0,.85)"); g.fillStyle = sb; g.fillRect(bx, y0 + fh - 120, cw, lh - fh + 120);
+      g.restore();
+      if (es) conter(g, es, bx + cw - 74, y0 + 14, 60, 60);
+      if (idx === 0) { g.save(); rr(g, bx + 14, y0 + 14, 120, 44, 12); g.fillStyle = O.css; g.fill(); g.restore(); texto(g, hl.BIR ? "👑 CRAQUE" : "👑 MVP", bx + 74, y0 + 46, 110, 24, { peso: 700, cor: O.txt }); }
+      const nm = partesNome(a.nome);
+      texto(g, nm.grande.toUpperCase(), bx + cw / 2, y0 + fh + 36, cw - 20, 42, { fam: ANTON, sombra: 6 });
+      texto(g, a.e.nome, bx + cw / 2, y0 + fh + 70, cw - 20, 22, { peso: 500, cor: "rgba(255,255,255,.75)" });
+      texto(g, f1(a.p / a.jogos) + " PTS/J" + (!hl.BIR && a.reb ? " · " + f1(a.reb / a.jogos) + " REB" : "") + " · " + f1(a.as / a.jogos) + " AST", bx + cw / 2, y0 + fh + 118, cw - 20, 26, { peso: 700, cor: O.css });
+    });
+  });
+  await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+async function artePremios(x, hl) {
+  const ps = hl.premios.slice(0, 9); if (!ps.length) return null;
+  const W = 1080, H = 1350, [c, g] = tela(W, H), m = x.marca || {}, O = ouro(m, null);
+  fundo(g, W, H, m);
+  faixaTitulo(g, "PRÊMIOS " + (x.rot || "do torneio").toUpperCase(), 50, 56, W - 100, O);
+  texto(g, [x.T.nome, x.sub].filter(Boolean).join(" · "), W / 2, 206, W - 100, 28, { peso: 600, cor: "rgba(255,255,255,.8)" });
+  const top0 = 240, bot = x.pats && x.pats.some(p => p && p.logo) ? 170 : 70, rh = Math.min(118, (H - top0 - bot) / ps.length), escs = await Promise.all(ps.map(p => img(p.a.e.escudo)));
+  ps.forEach((p, i) => {
+    const y = top0 + i * rh;
+    g.save(); rr(g, 50, y + 6, W - 100, rh - 12, 18); g.fillStyle = i % 2 ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.14)"; g.fill(); g.restore();
+    texto(g, p.ic, 104, y + rh / 2 + 18, 70, 50, { fam: "sans-serif" });
+    texto(g, p.titulo.toUpperCase(), 160, y + rh / 2 - 8, 520, 24, { peso: 700, al: "left", cor: O.css });
+    texto(g, p.a.nome + " · " + p.a.e.nome, 160, y + rh / 2 + 28, 600, 32, { peso: 600, al: "left" });
+    if (escs[i]) conter(g, escs[i], W - 330, y + 14, rh - 28, rh - 28);
+    texto(g, String(p.val), W - 80, y + rh / 2 + 22, 190, 62, { fam: ANTON, al: "right", cor: O.css });
+  });
+  await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+async function arteEquipes(x, hl) {
+  const es = hl.equipes.slice(0, 8); if (es.length < 2) return null;
+  const W = 1080, H = 1350, [c, g] = tela(W, H), m = x.marca || {}, O = ouro(m, null);
+  fundo(g, W, H, m);
+  faixaTitulo(g, "DESTAQUES DAS EQUIPES", 50, 56, W - 100, O);
+  texto(g, [x.T.nome, x.sub].filter(Boolean).join(" · "), W / 2, 206, W - 100, 28, { peso: 600, cor: "rgba(255,255,255,.8)" });
+  const top0 = 240, bot = x.pats && x.pats.some(p => p && p.logo) ? 170 : 70, rh = Math.min(150, (H - top0 - bot) / es.length);
+  const escs = await Promise.all(es.map(E => img(E.e.escudo))), fotos = await Promise.all(es.map(E => E.destaque && x.fotoDe ? x.fotoDe(E.destaque.id).catch(() => null).then(img) : null));
+  es.forEach((E, i) => {
+    const y = top0 + i * rh, cor = hex2(E.e.cor1 || m.cor);
+    g.save(); rr(g, 50, y + 6, W - 100, rh - 12, 18); const gr = g.createLinearGradient(50, 0, W - 50, 0); gr.addColorStop(0, rgb(cor, 0.85)); gr.addColorStop(0.6, "rgba(0,0,0,.35)"); gr.addColorStop(1, "rgba(0,0,0,.25)"); g.fillStyle = gr; g.fill(); g.clip();
+    const ft = fotos[i]; if (ft) { const k = (rh - 12) * 1.15 / ft.height, w = ft.width * k; g.drawImage(ft, W - 60 - w, y + 6, w, ft.height * k); }
+    g.restore();
+    texto(g, E.pos + "º", 96, y + rh / 2 + 16, 70, 44, { fam: ANTON, cor: O.css });
+    escudoOuInicial(g, escs[i], E.e.nome, 180, y + rh / 2, (rh - 30) / 2, rgb(mist(cor, [0, 0, 0], 0.3)));
+    texto(g, E.e.nome.toUpperCase(), 250, y + rh / 2 - 10, 440, 38, { fam: ANTON, al: "left", sombra: 6 });
+    texto(g, E.v + "V " + E.d + "D" + (E.emp ? " " + E.emp + "E" : "") + " · " + f1(E.ppj) + " pts/jogo", 250, y + rh / 2 + 28, 440, 24, { peso: 600, al: "left", cor: "rgba(255,255,255,.85)" });
+    if (E.destaque) { const d = E.destaque; texto(g, "DESTAQUE", W - 250, y + rh / 2 - 22, 300, 18, { peso: 700, al: "right", cor: O.css });
+      texto(g, partesNome(d.nome).grande.toUpperCase(), W - 250, y + rh / 2 + 12, 300, 34, { fam: ANTON, al: "right", sombra: 6 });
+      texto(g, f1(d.p / d.jogos) + " pts/jogo", W - 250, y + rh / 2 + 42, 300, 22, { peso: 600, al: "right", cor: "rgba(255,255,255,.8)" }); }
+  });
+  await faixaPat(g, W, H, x.pats, m);
+  return c;
+}
+export async function gerarHighlights(x, hl) {
+  await fontes();
+  const out = [], tag = x.hashtags ? "\n" + x.hashtags : "", rot = x.rot || "do torneio", cab = [x.T.nome, x.sub].filter(Boolean).join(" · ");
+  const add = async (tipo, titulo, cv, legenda) => { if (!cv) return; const blob = await blobDe(cv); if (blob) out.push({ tipo, titulo, legenda, blob, w: cv.width, h: cv.height }); };
+  const mvp = hl.premios.find(p => p.chave === "mvp");
+  await add("mvp", (hl.BIR ? "Craque " : "MVP ") + rot + (mvp ? " – " + mvp.a.nome : ""), await arteMVP(x, hl), mvp ? "👑 " + (hl.BIR ? "Craque " : "MVP ") + rot + ": " + mvp.a.nome + " (" + mvp.a.e.nome + ")\n" + f1(mvp.a.p / mvp.a.jogos) + " pontos por jogo em " + mvp.a.jogos + " jogo(s)\n" + cab + tag : "");
+  await add("selecao", "Seleção " + rot, await arteSelecao(x, hl), "⭐ Seleção " + rot + ": " + hl.selecao.map(a => a.nome + " (" + a.e.nome + ")").join(", ") + "\n" + cab + tag);
+  await add("premios", "Prêmios " + rot, await artePremios(x, hl), "🏅 Prêmios " + rot + "\n" + hl.premios.map(p => p.ic + " " + p.titulo + ": " + p.a.nome + " (" + p.val + ")").join("\n") + "\n" + cab + tag);
+  await add("equipes", "Destaques das equipes " + rot, await arteEquipes(x, hl), "🛡 Destaques das equipes " + rot + "\n" + hl.equipes.filter(E => E.destaque).map(E => E.e.nome + ": " + E.destaque.nome).join("\n") + "\n" + cab + tag);
+  return out;
+}
+
 /* ---------- painel das artes na súmula ---------- */
 function hh(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -322,24 +447,24 @@ const cache = {}; // jogo → artes já geradas (chave = id + atualização)
 // ctx = { dados() → x (para gerarArtes), chave, toast, guardar(artes) (opcional: salva em Mídias) }
 export function painelArtes(ctx) {
   instalarCSS();
-  const box = hh("details", { class: "t-card soc-artes" }); let estado = cache[ctx.chave] || null, gerando = false;
+  const box = hh("details", { class: "t-card soc-artes", open: ctx.aberto || null }); let estado = cache[ctx.chave] || null, gerando = false;
   const pintar = () => {
     const ab = box.open; box.textContent = ""; box.open = ab;
-    box.append(hh("summary", null, "📸 Artes para as redes (resultado, craque, destaques, classificação e chave)"));
+    box.append(hh("summary", null, ctx.titulo || "📸 Artes para as redes (resultado, craque, destaques, classificação e chave)"));
     if (gerando) { box.append(hh("p", { class: "cap", text: "Montando as artes…" })); return; }
     if (!estado) { box.append(hh("p", { class: "cap", text: "O app monta sozinho as artes do jogo no formato do Instagram (story e feed)." }), hh("button", { type: "button", onclick: gerar }, "Gerar as artes")); return; }
     box.append(hh("div", { class: "soc-grade" }, estado.map(a => {
       if (!a.url) a.url = URL.createObjectURL(a.blob);
       const arq = nomeArq(a.titulo) + ".jpg";
       return hh("figure", { class: "soc-fig soc-" + a.tipo }, hh("img", { src: a.url, alt: a.titulo, loading: "lazy" }), hh("figcaption", null,
-        hh("b", { text: { story: "Story", feed: "Feed", craque: "Craque do jogo", destaques: a.titulo.replace(/^Destaques – /, "Destaques: "), classificacao: "Classificação", chave: "Chave" }[a.tipo] || a.tipo }),
+        hh("b", { text: { story: "Story", feed: "Feed", craque: "Craque do jogo", mvp: "MVP / craque", selecao: "Seleção", premios: "Prêmios", equipes: "Destaques das equipes", destaques: a.titulo.replace(/^Destaques – /, "Destaques: "), classificacao: "Classificação", chave: "Chave" }[a.tipo] || a.tipo }),
         hh("div", { class: "soc-bts" }, hh("button", { type: "button", class: "t-mini", onclick: () => compartilhar(a.blob, arq, a.legenda, ctx.toast) }, "Compartilhar"),
           hh("button", { type: "button", class: "ghost t-mini", onclick: () => baixar(a.blob, arq) }, "Baixar"))));
     })), hh("p", { class: "cap", text: "Compartilhar abre o Instagram/WhatsApp do celular com a imagem; a legenda já vai copiada, é só colar." }),
       hh("div", { class: "t-linha" }, hh("button", { type: "button", class: "ghost t-mini", onclick: gerar }, "Gerar de novo"),
         ctx.guardar && hh("button", { type: "button", class: "ghost t-mini", onclick: async () => { try { await ctx.guardar(estado); ctx.toast && ctx.toast("Artes guardadas na aba Mídias."); } catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para guardar."); } } }, "Guardar em Mídias")));
   };
-  async function gerar() { gerando = true; pintar(); try { estado = cache[ctx.chave] = await gerarArtes(ctx.dados()); } catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para montar as artes."); } gerando = false; pintar(); }
+  async function gerar() { gerando = true; pintar(); try { estado = cache[ctx.chave] = await (ctx.gerar || gerarArtes)(ctx.dados()); } catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para montar as artes."); } gerando = false; pintar(); }
   box.addEventListener("toggle", () => { if (box.open && !estado && !gerando) gerar(); });
   pintar();
   return box;

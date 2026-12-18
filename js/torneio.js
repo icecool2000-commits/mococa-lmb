@@ -14,6 +14,7 @@ import * as FB from "./fiba.js";
 import * as OC from "./ocorrencias.js";
 import { montarEstatEquipe, botoesRelatorio } from "./estatequipe.js";
 import { montarTempoQuadra } from "./tempoquadra.js";
+import * as HL from "./highlights.js";
 
 export function montarTorneio(ctx) {
   const { db, fs, esporte, col, maxAtletas, toast } = ctx;
@@ -190,10 +191,10 @@ export function montarTorneio(ctx) {
       return;
     }
     const vivo = AV && AV.estado() && AV.estado().aoVivo;
-    const abas = [["geral", "Torneio"], ["equipes", "Equipes"], ["chaves", "Chaves e jogos"], ["stats", ctx.rotuloStats || "Estatísticas"], ...(EQ ? [["equipe", "Equipe / Jogador"]] : []), ...(TQM ? [["tempo", "⏱ Tempo de quadra"]] : []), ...(MID ? [["midias", "Mídias"]] : []), ...(AV ? [["aovivo", vivo ? "● Ao vivo" : "Ao vivo"]] : [])];
+    const abas = [["geral", "Torneio"], ["equipes", "Equipes"], ["chaves", "Chaves e jogos"], ["stats", ctx.rotuloStats || "Estatísticas"], ...(ctx.highlights !== false ? [["highlights", "⭐ Highlights"]] : []), ...(EQ ? [["equipe", "Equipe / Jogador"]] : []), ...(TQM ? [["tempo", "⏱ Tempo de quadra"]] : []), ...(MID ? [["midias", "Mídias"]] : []), ...(AV ? [["aovivo", vivo ? "● Ao vivo" : "Ao vivo"]] : [])];
     root.append(h("div", { class: "t-abas" + (abas.length > 5 ? " t-abas6" : ""), role: "tablist" }, abas.map(([k, t]) =>
       h("button", { type: "button", role: "tab", class: k === "aovivo" && vivo ? "t-aba-vivo" : null, "aria-selected": String(aba === k), onclick: () => { aba = k; ls.set("aba", k); render(); } }, t))));
-    const corpo = { geral: telaGeral, equipes: telaEquipes, chaves: telaChaves, stats: telaStats, equipe: EQ ? EQ.tela : null, tempo: TQM ? TQM.tela : null, midias: MID ? MID.tela : null, aovivo: AV ? AV.tela : null }[aba] || telaGeral;
+    const corpo = { geral: telaGeral, equipes: telaEquipes, chaves: telaChaves, stats: telaStats, highlights: telaHighlights, equipe: EQ ? EQ.tela : null, tempo: TQM ? TQM.tela : null, midias: MID ? MID.tela : null, aovivo: AV ? AV.tela : null }[aba] || telaGeral;
     if (aba !== "aovivo") root.append(PAT.faixaApp("torneio")); // patrocinadores da liga/app (espaço "app")
     root.append(corpo());
     if (sumulaJid) root.append(telaSumula());
@@ -481,7 +482,7 @@ export function montarTorneio(ctx) {
   const fotosAtl = {}, fotoOuvindo = new Set();
   function fotoAtl(aid) {
     if (!fotoOuvindo.has(aid)) { fotoOuvindo.add(aid);
-      onSnapshot(doc(db, "ao_vivo", "foto_" + aid), sn => { const f = sn.exists() ? sn.data().foto || null : null; const mudou = fotosAtl[aid] !== f; fotosAtl[aid] = f; if (mudou && aba === "equipes") render(); }, () => { fotosAtl[aid] = null; }); }
+      onSnapshot(doc(db, "ao_vivo", "foto_" + aid), sn => { const f = sn.exists() ? sn.data().foto || null : null; const mudou = fotosAtl[aid] !== f; fotosAtl[aid] = f; if (mudou && (aba === "equipes" || aba === "highlights")) render(); }, () => { fotosAtl[aid] = null; }); }
     return fotosAtl[aid];
   }
   function botaoFotoAtl(a) {
@@ -1232,7 +1233,7 @@ export function montarTorneio(ctx) {
     const j = sumulaLocal; clearTimeout(salvarTimer);
     const antes = jogos.find(x => x.id === j.id), comecou = j.status === "andamento" && (!antes || antes.status !== "andamento");
     const acabou = j.status === "encerrado" && (!antes || antes.status !== "encerrado");
-    if (acabou) { const cp = JSON.parse(JSON.stringify(j)); setTimeout(() => artesAutomaticas(cp), 2500); }
+    if (acabou) { const cp = JSON.parse(JSON.stringify(j)); setTimeout(async () => { await artesAutomaticas(cp); await highlightsAutomaticos(cp); }, 2500); }
     C.carimbar(sumulaBase, j);
     const enviar = () => { salvarTimer = null; gravarSumula(); };
     if (comecou && AV && AV.jogoComecou) AV.jogoComecou(T, j, true);
@@ -1684,6 +1685,8 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
     const r = C.resultadoBasquete({ ...j, status: "encerrado" });
     if (r.empate && j.fase === "mata") { toast("Empate no mata-mata: use prorrogação ou bola de ouro."); return; }
     perguntar(r.empate ? "Encerrar com empate (" + r.pa + " x " + r.pb + ")?" : "Encerrar o jogo com vitória de " + eqNome(r.venc) + " (" + r.pa + " x " + r.pb + ")?", () => {
+      // a súmula pode ter sido trocada por um retrato novo do servidor enquanto a pergunta estava aberta: usa a atual
+      if (sumulaLocal && sumulaLocal.id === j.id) j = sumulaLocal;
       j.status = "encerrado"; j.venc = r.venc; pararCron();
       if (!(j.fiba && j.fiba.fim)) { const d = new Date(); j.fiba = { ...(j.fiba || {}), fim: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }; }
       salvarSumula(true);
@@ -1691,6 +1694,80 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
   }
 
   /* ---------- estatísticas ---------- */
+  /* ---------- ⭐ Highlights (automáticos, das súmulas) ---------- */
+  let hlFiltro = "tudo";
+  const dadosHL = (hl, rot) => ({ T: { ...T }, esporte, marca: marcaT() || ctx.marca || {}, fotoDe: fotoArte, pats: PAT.paraArtes(), hashtags: ctx.midias ? ctx.midias.hashtags || "" : "",
+    rot, sub: HL.rotuloFiltro(T, jogos, hl.filtro) === "Todo o torneio" ? (hl.js.length + (hl.js.length === 1 ? " jogo" : " jogos")) : HL.rotuloFiltro(T, jogos, hl.filtro) });
+  const rotHL = f => !f || f === "tudo" ? "do torneio" : f === "ultimo" || f.startsWith("d:") ? "do dia" : "da etapa";
+  async function guardarHL(artes, chave) {
+    for (const a of artes) await guardarArquivo({ db, fs: ctx.fs, app: ctx.midias.app, file: new File([a.blob], (a.titulo || "highlights").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase().slice(0, 70) + ".jpg", { type: "image/jpeg" }), titulo: a.titulo, torneio: { id: T.id, nome: T.nome }, autor: ctx.autor ? ctx.autor() : null,
+      extra: { auto: "highlights", chave: chave || null, arte: a.tipo, legenda: a.legenda } });
+  }
+  // fim de jogo: se o dia (ou a etapa, ou o torneio) acabou, o aparelho de quem encerrou monta os highlights e guarda em Mídias (uma vez cada)
+  async function highlightsAutomaticos(j) {
+    if (!ctx.midias || ctx.highlights === false || T.artesAuto === false || T.hlAuto === false || !podeEditar() || j.wo) return;
+    const js = jogos.map(z => z.id === j.id ? j : z); if (!js.find(z => z.id === j.id)) js.push(j);
+    for (const mk of HL.marcosCompletos(T, js, j)) {
+      if ((T.hlArtes || {})[mk.chave]) continue;
+      try {
+        const hl = HL.calcular({ T, jogos: js, esporte, filtro: mk.filtro }); if (!hl.js.length) continue;
+        const artes = await SOC.gerarHighlights({ ...dadosHL(hl, mk.rot), sub: HL.rotuloFiltro(T, js, mk.filtro) === "Todo o torneio" ? hl.js.length + " jogos" : HL.rotuloFiltro(T, js, mk.filtro) }, hl); if (!artes.length) continue;
+        await setDoc(ref(), { hlArtes: { [mk.chave]: Date.now() } }, { merge: true });
+        await guardarHL(artes, mk.chave); toast("⭐ Highlights " + mk.rot + " prontos na aba Mídias (MVP, seleção, prêmios e equipes).");
+      } catch (e) { console.error(e); }
+    }
+  }
+  function telaHighlights() {
+    const w = h("div", { class: "t-col hl" }), ops = HL.filtros(T, jogos);
+    if (!ops.find(o => o.v === hlFiltro)) hlFiltro = "tudo";
+    const hl = HL.calcular({ T, jogos, esporte, filtro: hlFiltro });
+    w.append(h("div", { class: "t-linha" }, h("select", { "aria-label": "Período dos highlights", onchange: e => { hlFiltro = e.target.value; render(); } }, ops.map(o => h("option", { value: o.v, selected: o.v === hlFiltro }, o.t))),
+      h("span", { class: "cap", text: hl.js.length ? hl.js.length + (hl.js.length === 1 ? " jogo encerrado" : " jogos encerrados") + " · tudo calculado sozinho pelas súmulas" : "" })));
+    if (!hl.js.length) { w.append(h("div", { class: "t-card" }, h("h3", { text: "⭐ Highlights" }), h("p", { class: "cap", text: "Os destaques das equipes e dos jogadores aparecem sozinhos assim que houver jogos encerrados." }))); return w; }
+    const fotoMini = (a, cls) => { const f = fotoAtl(a.id); return f ? h("img", { class: cls || "hl-foto", src: f, alt: "" }) : h("span", { class: (cls || "hl-foto") + " hl-ini", text: (a.nome || "?").trim().slice(0, 1).toUpperCase() }); };
+    const escMini = e => e && e.escudo ? h("img", { class: "t-esc", src: e.escudo, alt: "" }) : null;
+    const rot = rotHL(hlFiltro);
+    // MVP em destaque
+    const mvp = hl.premios.find(p => p.chave === "mvp");
+    if (mvp) { const a = mvp.a;
+      w.append(h("div", { class: "t-card hl-mvp", style: "--hc:" + (a.e.cor1 || "var(--accent,#1597dc)") },
+        h("div", { class: "hl-mvp-foto" }, fotoMini(a, "hl-fotog")),
+        h("div", { class: "hl-mvp-txt" }, h("span", { class: "hl-tag", text: "👑 " + (BIR ? "Craque " : "MVP ") + rot }), h("h3", { text: a.nome + (a.cap ? " (C)" : "") }), h("p", { class: "hl-eq" }, escMini(a.e), a.e.nome),
+          h("div", { class: "hl-nums" }, [[(a.p / a.jogos).toFixed(1).replace(".", ","), "pts/jogo"], ...(BIR ? [[a.b, "bloqueios"]] : a.reb ? [[(a.reb / a.jogos).toFixed(1).replace(".", ","), "reb/jogo"]] : [[a.c3, "bolas de 3"]]), [a.as, "assist."], [a.jogos, a.jogos === 1 ? "jogo" : "jogos"]].map(([v, t]) => h("div", null, h("b", { text: v }), h("small", { text: t })))),
+          mvp.seg.length ? h("p", { class: "cap", text: "Na sequência: " + mvp.seg.map(z => z.a.nome + " (" + z.val + ")").join(" · ") }) : null)));
+    }
+    // seleção
+    if (hl.selecao.length > 1) w.append(h("div", { class: "t-card" }, h("h3", { text: "⭐ Seleção " + rot }), h("p", { class: "cap", text: "Os " + hl.selecao.length + " melhores índices por jogo (quem jogou pelo menos " + hl.minJ + (hl.minJ === 1 ? " jogo" : " jogos") + "). " + HL.FORMULA[BIR ? "biribol" : "basquete"] + "." }),
+      h("div", { class: "hl-sel" }, hl.selecao.map((a, i) => h("div", { class: "hl-selc" + (i === 0 ? " mvp" : ""), style: "--hc:" + (a.e.cor1 || "var(--accent,#1597dc)") }, fotoMini(a, "hl-fotom"), h("b", { text: a.nome }), h("span", { class: "hl-eq" }, escMini(a.e), a.e.nome),
+        h("small", { text: (a.p / a.jogos).toFixed(1).replace(".", ",") + " pts/j · índice " + a.idxpj.toFixed(1).replace(".", ",") }))))));
+    // prêmios dos jogadores
+    const outros = hl.premios.filter(p => p.chave !== "mvp");
+    if (outros.length) w.append(h("div", { class: "t-card" }, h("h3", { text: "🏅 Prêmios dos jogadores" }),
+      h("div", { class: "hl-prem" }, outros.map(p => h("div", { class: "hl-premc" }, h("span", { class: "hl-ic", text: p.ic }), h("div", { class: "hl-premt" }, h("small", { text: p.titulo }), h("b", { text: p.a.nome }), h("span", { class: "hl-eq" }, escMini(p.a.e), p.a.e.nome + " · " + p.sub),
+        p.seg.length ? h("span", { class: "cap", text: "depois: " + p.seg.map(z => z.a.nome + " (" + z.val + ")").join(", ") }) : null), h("strong", { class: "hl-val", text: p.val }))))));
+    // equipes
+    if (hl.premEq.length) w.append(h("div", { class: "t-card" }, h("h3", { text: "🛡 Prêmios das equipes" }),
+      h("div", { class: "hl-prem" }, hl.premEq.map(p => h("div", { class: "hl-premc" }, h("span", { class: "hl-ic", text: p.ic }), h("div", { class: "hl-premt" }, h("small", { text: p.titulo }), h("b", null, eqTag(p.E.e.id)), h("span", { class: "cap", text: p.sub })), h("strong", { class: "hl-val", text: p.val }))))));
+    w.append(h("div", { class: "t-card" }, h("h3", { text: "📋 Highlights de cada equipe" }),
+      h("div", { class: "hl-eqs" }, hl.equipes.map(E => h("div", { class: "hl-eqc", style: "--hc:" + (E.e.cor1 || "var(--accent,#1597dc)") },
+        h("div", { class: "hl-eqtop" }, h("span", { class: "hl-pos", text: E.pos + "º" }), eqTag(E.e.id), h("span", { class: "hl-forma" }, E.forma.map(r => h("i", { class: "f" + r, text: r })))),
+        h("p", { class: "cap", text: E.v + " vitória(s), " + E.d + " derrota(s)" + (E.emp ? ", " + E.emp + " empate(s)" : "") + " · " + E.ppj.toFixed(1).replace(".", ",") + " feitos e " + E.cpj.toFixed(1).replace(".", ",") + " sofridos por jogo" }),
+        E.destaque && h("div", { class: "hl-dest" }, fotoMini(E.destaque), h("div", null, h("small", { text: "Destaque da equipe" }), h("b", { text: E.destaque.nome }), h("span", { class: "cap", text: E.destaque.p + " pts em " + E.destaque.jogos + (E.destaque.jogos === 1 ? " jogo" : " jogos") + (E.outros.length ? " · depois: " + E.outros.map(a => a.nome).join(", ") : "") }))),
+        E.maiorVit && h("p", { class: "cap", text: "Melhor vitória: " + E.maiorVit.pf + " x " + E.maiorVit.pc + " (" + HL.nomeJogo(T, E.maiorVit.j) + ")" }),
+        E.fortes.length ? h("ul", { class: "hl-fortes" }, E.fortes.map(t => h("li", { text: t }))) : null)))));
+    // momentos
+    if (hl.momentos.length) w.append(h("div", { class: "t-card" }, h("h3", { text: "🎬 Momentos dos jogos" }),
+      h("div", { class: "hl-mom" }, hl.momentos.map(m => { const r = m.r, pl = BIR ? r.sa + " x " + r.sb + " (sets)" : r.pa + " x " + r.pb;
+        return h("button", { type: "button", class: "hl-momc", onclick: () => abrirSumula(m.j.id) }, h("span", { class: "hl-ic", text: m.ic }), h("div", null, h("small", { text: m.titulo }), h("b", { text: HL.nomeJogo(T, m.j) + " · " + pl }), m.txt ? h("span", { class: "cap", text: m.txt }) : null, h("span", { class: "cap", text: [m.j.faseNome, quandoCurto(m.j)].filter(Boolean).join(" · ") })));
+      }))));
+    // artes
+    const chave = "hl:" + T.id + ":" + HL.assinatura(hl);
+    w.append(SOC.painelArtes({ chave, toast, titulo: "📸 Artes dos highlights para as redes (MVP, seleção, prêmios e equipes)", gerar: x => SOC.gerarHighlights(x, hl), dados: () => dadosHL(hl, rot), guardar: podeEditar() && ctx.midias ? artes => guardarHL(artes, null) : null }));
+    if (podeEditar() && ctx.midias) w.append(h("label", { class: "t-chk" }, h("input", { type: "checkbox", checked: T.hlAuto !== false && T.artesAuto !== false, onchange: e => setDoc(ref(), { hlAuto: e.target.checked, ...(e.target.checked ? { artesAuto: true } : {}) }, { merge: true }).catch(er => { console.error(er); toast("Não deu para salvar."); }) }),
+      " Ao fim de cada dia de jogos (e do torneio), montar os highlights sozinho e guardar na aba Mídias"));
+    return w;
+  }
+
   function telaStats() {
     const w = h("div", { class: "t-col" });
     // relatório (PDF/Excel) com os mesmos números desta tela
