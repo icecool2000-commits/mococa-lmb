@@ -67,7 +67,9 @@ export function calcular(esporte, dados, chave, op = {}) {
         Object.entries(j.stats || {}).forEach(([aid, st]) => {
           if (!meus.has(aid)) return;
           const a = (eq.atletas || []).find(x => x.id === aid); const x = S.atl[chaveNome(a.nome)];
-          x.p += st.p || 0; x.b += st.b || 0; x.as += st.as || 0; x.c3 = (x.c3 || 0) + (st.c3 || 0); x.c2 = (x.c2 || 0) + (st.c2 || 0); x.c1 = (x.c1 || 0) + (st.c1 || 0); if ((st.p || 0) + (st.b || 0) + (st.as || 0) > 0) x.j++;
+          x.p += st.p || 0; x.b += st.b || 0; x.as += st.as || 0; x.c3 = (x.c3 || 0) + (st.c3 || 0); x.c2 = (x.c2 || 0) + (st.c2 || 0); x.c1 = (x.c1 || 0) + (st.c1 || 0);
+          x.ro = (x.ro || 0) + (st.ro || 0); x.rd = (x.rd || 0) + (st.rd || 0); x.rb = (x.rb || 0) + (st.rb || 0);
+          if ((st.p || 0) + (st.b || 0) + (st.as || 0) + (st.ro || 0) + (st.rd || 0) + (st.rb || 0) > 0) x.j++;
         });
         // basquete: mesa (faltas, lances livres, tempos)
         const MS = !BIR && j.mesa ? resumoMesa(j) : null;
@@ -123,14 +125,15 @@ export function spec(esporte, S, titulo) {
   const fases = Object.entries(S.fases).sort((a, b) => C.ORDEM_FASES.indexOf(a[0]) - C.ORDEM_FASES.indexOf(b[0]));
   const advs = Object.values(S.adv).sort((a, b) => b.j - a.j || b.v - a.v || a.nome.localeCompare(b.nome, "pt-BR"));
   const atl = Object.values(S.atl).sort((a, b) => b.p - a.p || a.nome.localeCompare(b.nome, "pt-BR"));
+  const RB = !BIR && atl.some(a => (a.ro || 0) + (a.rd || 0) + (a.rb || 0) > 0);
   return { titulo: titulo || "Estatísticas por equipe", sub: S.nome, blocos: [
     { t: "quadros", titulo: "Campanha", itens: quad },
     { t: "tabela", titulo: "Etapas e colocações", cab: ["Torneio · etapa", "Data", "J", "V", "D", ...(BIR && S.pts ? ["Pts"] : []), "PF", "PT", "Saldo", "Colocação"], esq: [0, BIR && S.pts ? 9 : 8],
       linhas: S.etapas.map(l => [l.tnome + " · " + l.enome, l.data ? l.data.split("-").reverse().join("/") : "", l.j, l.v, l.d, ...(BIR && S.pts ? [l.pts] : []), l.pf, l.pc, sinal(l.pf - l.pc), colTxt(l.col)]) },
     { t: "tabela", titulo: "Desempenho por fase", cab: ["Fase", "J", "V", "D", "%", "PF", "PT", "Saldo"], linhas: fases.map(([f, x]) => [f, x.j, x.v, x.d, pct(x.j ? x.v / x.j : 0), x.pf, x.pc, sinal(x.pf - x.pc)]) },
     { t: "tabela", titulo: "Confrontos", cab: ["Adversário", "J", "V", "D", ...(BIR ? ["Sets"] : []), "PF", "PT", "Saldo"], linhas: advs.map(a => [a.nome, a.j, a.v, a.d, ...(BIR ? [a.sv + "–" + a.sp] : []), a.pf, a.pc, sinal(a.pf - a.pc)]) },
-    { t: "tabela", titulo: "Atletas", cab: ["Atleta", "Nº", "Jogos c/ estat.", "Pontos", BIR ? "Bloqueios" : "Tocos", "Assist.", "Média (pts/jogo da equipe)", ...(BIR ? [] : ["De 3", "De 2", "LL"]), ...(BIR ? ["Amarelos", "Vermelhos"] : []), ...(MM ? ["Faltas", "Lances livres"] : [])],
-      linhas: atl.map(a => [a.nome + (a.cap ? " (C)" : ""), a.num ?? "", a.j, a.p, a.b, a.as, a.jEq ? f1(a.p / a.jEq) : "–", ...(BIR ? [] : [a.c3 || 0, a.c2 || 0, a.c1 || 0]), ...(BIR ? [a.am, a.vm] : []), ...(MM ? [a.f, a.llt ? a.llc + "/" + a.llt + " (" + pct(a.llc / a.llt) + ")" : "–"] : [])]) },
+    { t: "tabela", titulo: "Atletas", cab: ["Atleta", "Nº", "Jogos c/ estat.", "Pontos", BIR ? "Bloqueios" : "Tocos", "Assist.", "Média (pts/jogo da equipe)", ...(BIR ? [] : ["De 3", "De 2", "LL"]), ...(BIR ? ["Amarelos", "Vermelhos"] : []), ...(RB ? ["Reb. of.", "Reb. def.", "Roubos"] : []), ...(MM ? ["Faltas", "Lances livres"] : [])],
+      linhas: atl.map(a => [a.nome + (a.cap ? " (C)" : ""), a.num ?? "", a.j, a.p, a.b, a.as, a.jEq ? f1(a.p / a.jEq) : "–", ...(BIR ? [] : [a.c3 || 0, a.c2 || 0, a.c1 || 0]), ...(BIR ? [a.am, a.vm] : []), ...(RB ? [a.ro || 0, a.rd || 0, a.rb || 0] : []), ...(MM ? [a.f, a.llt ? a.llc + "/" + a.llt + " (" + pct(a.llc / a.llt) + ")" : "–"] : [])]) },
     { t: "tabela", titulo: "Jogos", cab: ["Torneio · etapa", "Fase", "Adversário", "Resultado", "Placar", ...(BIR ? ["Sets"] : [])], esq: [0, 2],
       linhas: S.jogos.map(g => [g.tnome + " · " + g.enome, g.fase, g.adv, g.emp ? "Empate" : g.venceu ? "Vitória" : "Derrota", g.placar, ...(BIR ? [g.parciais] : [])]) }
   ] };
@@ -148,7 +151,7 @@ export function atletasDe(dados, eqK) {
 const ORD_P = ["1Q", "2Q", "3Q", "4Q", "S1", "S2", "S3"];
 export function calcularAtleta(esporte, dados, atlK, op = {}) {
   const BIR = esporte === "biribol";
-  const A = { nome: "", nums: new Set(), eqs: new Set(), torneios: 0, jEq: 0, j: 0, v: 0, d: 0, e: 0, p: 0, b: 0, as: 0, c3: 0, c2: 0, c1: 0, f: 0, llc: 0, llt: 0, fora: 0, am: 0, vm: 0, adv: 0, cap: 0,
+  const A = { nome: "", nums: new Set(), eqs: new Set(), torneios: 0, jEq: 0, j: 0, v: 0, d: 0, e: 0, p: 0, b: 0, as: 0, c3: 0, c2: 0, c1: 0, ro: 0, rd: 0, rb: 0, f: 0, llc: 0, llt: 0, fora: 0, am: 0, vm: 0, adv: 0, cap: 0,
     melhor: null, jogos: [], advs: {}, etapas: [], per: {} };
   const ordemT = [...dados].sort((a, b) => (a.T.criado || 0) - (b.T.criado || 0) || String(a.T.nome).localeCompare(String(b.T.nome)));
   ordemT.forEach(({ T, jogos }) => {
@@ -166,12 +169,12 @@ export function calcularAtleta(esporte, dados, atlK, op = {}) {
           const st = (j.stats || {})[at.id] || {}, MS = !BIR && j.mesa ? resumoMesa(j) : null, mx = MS ? MS.atl[at.id] || null : null;
           const sanc = (j.sancoes || []).filter(x => x.l === lado && x.quem === at.id);
           const naMesa = !!(j.mesa && j.mesa.ini && (j.mesa.ini[lado] || []).includes(at.id)) || !!(j.mesa && (j.mesa.ev || []).some(e => e && e.t === "s" && e.entra === at.id));
-          const jogou = (st.p || 0) + (st.b || 0) + (st.as || 0) > 0 || !!(mx && (mx.f || mx.llt)) || naMesa || sanc.length > 0;
+          const jogou = (st.p || 0) + (st.b || 0) + (st.as || 0) + (st.ro || 0) + (st.rd || 0) + (st.rb || 0) > 0 || !!(mx && (mx.f || mx.llt)) || naMesa || sanc.length > 0;
           A.jEq++; lin.jEq++;
           if (!jogou) return;
           A.j++; lin.j++; if (emp) A.e++; else if (venceu) A.v++; else A.d++;
           if (eq.capitao === at.id) A.cap++;
-          A.p += st.p || 0; A.b += st.b || 0; A.as += st.as || 0; A.c3 += st.c3 || 0; A.c2 += st.c2 || 0; A.c1 += st.c1 || 0;
+          A.p += st.p || 0; A.b += st.b || 0; A.as += st.as || 0; A.c3 += st.c3 || 0; A.c2 += st.c2 || 0; A.c1 += st.c1 || 0; A.ro += st.ro || 0; A.rd += st.rd || 0; A.rb += st.rb || 0;
           lin.p += st.p || 0; lin.b += st.b || 0; lin.as += st.as || 0;
           Object.entries(st.pq || {}).forEach(([k, v]) => { const kk = /^P\d/.test(k) || k === "BO" ? "Prorrogação" : k; A.per[kk] = (A.per[kk] || 0) + (v || 0); });
           if (mx) { A.f += mx.f || 0; A.llc += mx.llc || 0; A.llt += mx.llt || 0; if (mx.fora) A.fora++; }
@@ -180,7 +183,7 @@ export function calcularAtleta(esporte, dados, atlK, op = {}) {
           D.j++; if (venceu) D.v++; D.p += st.p || 0; D.b += st.b || 0; D.as += st.as || 0;
           const mp = lado === "a" ? r.pa : r.pb, opp = lado === "a" ? r.pb : r.pa, ms = lado === "a" ? r.sa : r.sb, os = lado === "a" ? r.sb : r.sa;
           const g = { tnome: T.nome, enome: lin.enome, eq: eq.nome, data: j.data || et.data || "", fase: C.faseEstat(j) || "—", adv: advN, venceu, emp,
-            placar: BIR ? ms + " x " + os : mp + " x " + opp, p: st.p || 0, b: st.b || 0, as: st.as || 0, c3: st.c3 || 0, c2: st.c2 || 0, c1: st.c1 || 0,
+            placar: BIR ? ms + " x " + os : mp + " x " + opp, p: st.p || 0, b: st.b || 0, as: st.as || 0, c3: st.c3 || 0, c2: st.c2 || 0, c1: st.c1 || 0, ro: st.ro || 0, rd: st.rd || 0, rb: st.rb || 0,
             f: mx ? mx.f || 0 : null, ll: mx && mx.llt ? mx.llc + "/" + mx.llt : "", cart: sanc.filter(x => x.tipo !== "adv").map(x => ({ amarelo: "A", vermelho: "V", desq: "A+V", advDemora: "D", penDemora: "D" }[x.tipo] || "")).filter(Boolean).join(" ") };
           A.jogos.push(g);
           if (!A.melhor || g.p > A.melhor.p) A.melhor = g;
@@ -199,6 +202,7 @@ export function specAtleta(esporte, A, titulo) {
     ["Vitórias", A.v, A.j ? pct(A.aprov) + " dos jogos em que jogou" : ""],
     ["Pontos", A.p, pj(A.p)], [BIR ? "Bloqueios" : "Tocos", A.b, pj(A.b)], ["Assistências", A.as, pj(A.as)]];
   if (!BIR && A.c3 + A.c2 + A.c1) quad.push(["Cestas de 3", A.c3, A.c3 * 3 + " pontos"], ["Cestas de 2", A.c2, A.c2 * 2 + " pontos"], ["Lances livres convertidos", A.c1, A.c1 + " pontos"]);
+  if (!BIR && A.ro + A.rd + A.rb) quad.push(["Rebotes", A.ro + A.rd, A.ro + " ofensivos · " + A.rd + " defensivos · " + pj(A.ro + A.rd)], ["Roubadas de bola", A.rb, pj(A.rb)]);
   if (!BIR && A.llt) quad.push(["Lances livres (mesa)", A.llc + "/" + A.llt, pct(A.llc / A.llt) + " de aproveitamento"]);
   if (!BIR && A.jogos.some(g => g.f != null)) quad.push(["Faltas", A.f, pj(A.f) + (A.fora ? " · " + A.fora + " vez(es) fora por 5 faltas/desq." : "")]);
   if (BIR) quad.push(["Cartões", A.am + A.vm, A.am + " amarelo(s) · " + A.vm + " vermelho(s)" + (A.adv ? " · " + A.adv + " advertência(s)" : "")]);
@@ -212,8 +216,8 @@ export function specAtleta(esporte, A, titulo) {
   bl.push({ t: "tabela", titulo: "Por torneio · etapa", cab: ["Torneio · etapa", "Equipe", "Jogos", "Pontos", BIR ? "Bloq." : "Tocos", "Assist.", "Média"], esq: [0, 1],
     linhas: A.etapas.map(l => [l.tnome + " · " + l.enome, l.eq, l.j + (l.j !== l.jEq ? "/" + l.jEq : ""), l.p, l.b, l.as, l.j ? f1(l.p / l.j) : "–"]) });
   bl.push({ t: "tabela", titulo: "Contra cada adversário", cab: ["Adversário", "Jogos", "V", "Pontos", BIR ? "Bloq." : "Tocos", "Assist.", "Média"], linhas: advs.map(a => [a.nome, a.j, a.v, a.p, a.b, a.as, f1(a.p / a.j)]) });
-  bl.push({ t: "tabela", titulo: "Jogo a jogo", cab: ["Torneio · etapa", "Fase", "Adversário", "Resultado", "Placar", "Pts", BIR ? "Bloq." : "Toco", "Ast", ...(BIR ? ["Cartões"] : ["De 3", "De 2", "LL", "Faltas"])], esq: [0, 2],
-    linhas: A.jogos.map(g => [g.tnome + " · " + g.enome, g.fase, g.adv, g.emp ? "Empate" : g.venceu ? "Vitória" : "Derrota", g.placar, g.p, g.b, g.as, ...(BIR ? [g.cart] : [g.c3, g.c2, g.ll || g.c1, g.f == null ? "" : g.f])]) });
+  bl.push({ t: "tabela", titulo: "Jogo a jogo", cab: ["Torneio · etapa", "Fase", "Adversário", "Resultado", "Placar", "Pts", BIR ? "Bloq." : "Toco", "Ast", ...(BIR ? ["Cartões"] : ["De 3", "De 2", "LL", "Faltas", ...(A.ro + A.rd + A.rb ? ["Reb. of.", "Reb. def.", "Roubos"] : [])])], esq: [0, 2],
+    linhas: A.jogos.map(g => [g.tnome + " · " + g.enome, g.fase, g.adv, g.emp ? "Empate" : g.venceu ? "Vitória" : "Derrota", g.placar, g.p, g.b, g.as, ...(BIR ? [g.cart] : [g.c3, g.c2, g.ll || g.c1, g.f == null ? "" : g.f, ...(A.ro + A.rd + A.rb ? [g.ro, g.rd, g.rb] : [])])]) });
   return { titulo: titulo || "Estatísticas do atleta", sub: A.nome, blocos: bl };
 }
 

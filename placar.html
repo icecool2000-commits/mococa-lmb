@@ -101,7 +101,7 @@ let PAT = null; try { PAT = await import("./patrocinio.js?v=" + "20261210a"); } 
 // cards de jogadores: &so=card (só os cards, fonte separada em tela cheia) ou &card=1 (junto com o placar)
 const qs = new URLSearchParams(location.search), COM_CARD = qs.get("so") === "card" || qs.get("card") === "1";
 // ?v= no import: o navegador do PRISM guarda arquivos em cache por muito tempo; mudou cards.js, suba VER_CARDS
-const VER_CARDS = "20261207a";
+const VER_CARDS = "20261218a";
 let K = null; if (COM_CARD) { try { K = await import("./cards.js?v=" + VER_CARDS); } catch (e) { try { K = await import("./js/cards.js?v=" + VER_CARDS); } catch (e2) { console.error(e2); } } }
 const q = new URLSearchParams(location.search), APP = q.get("app") || "biribol";
 // &tx=2: segunda transmissão ao mesmo tempo (ex.: Piscina 2) = documento ao_vivo/{app}-tx2

@@ -856,7 +856,7 @@ function montarTx(ctx) {
         const ps = (m.periodos || []).map(x => ({ n: x.n, a: x.a || 0, b: x.b || 0 })); ps.forEach(x => { pts.a += x.a; pts.b += x.b; });
         if (fim && pts.a !== pts.b) venc = pts.a > pts.b ? "a" : "b"; placar = { periodos: ps };
       }
-      const stats = m.stats || {}, temPts = pts.a + pts.b > 0 || (m.ocorr || []).length > 0 || Object.values(stats).some(s => (s.p || 0) + (s.b || 0) + (s.as || 0) > 0);
+      const stats = m.stats || {}, temPts = pts.a + pts.b > 0 || (m.ocorr || []).length > 0 || Object.values(stats).some(s => (s.p || 0) + (s.b || 0) + (s.as || 0) + (s.ro || 0) + (s.rd || 0) + (s.rb || 0) > 0);
       if (!temPts) return;
       const jog = {}; ["a", "b"].forEach(l => { jog[l] = ((m.jog || {})[l] || []).map(p => ({ id: p.id, nome: p.nome, ...(p.f ? { f: p.f } : {}) })); });
       const d = new Date(), dia = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -879,9 +879,10 @@ function montarTx(ctx) {
   // +bloqueio/+assistência do atleta e o desfazer deles (sem mexer no placar)
   const extraAtl = (m, pid, l, tipo, q) => { if (m.fim) { toast("Jogo encerrado. Toque em Novo jogo."); return; } salvarManual({ ...m, ...somarAtleta(m, pid, l, 0, q, false, tipo) }); };
   const tirarExtra = (m, k) => { const hh = m.hist[k], r = somarAtleta(m, hh.pid, hh.l, 0, hh.q, true, hh.t); const hs = [...r.hist]; hs.splice(k, 1); salvarManual({ ...m, stats: r.stats, hist: hs }); };
-  const rotStat = esporte === "biribol" ? { b: "Bloq", as: "Ast" } : { b: "Toco", as: "Ast" };
-  const botoesExtra = (m, l, p, q) => ["b", "as"].map(t => h("button", { type: "button", class: "ghost t-mini avp-x", title: (t === "b" ? (esporte === "biribol" ? "Bloqueio" : "Toco") : "Assistência") + " de " + p.nome, onclick: () => extraAtl(m, p.id, l, t, q) }, "+" + rotStat[t]));
-  const linhaStat = (m, id) => { const st = (m.stats || {})[id] || {}; return (st.p || 0) + " pts" + (st.b ? " · " + st.b + " " + rotStat.b.toLowerCase() : "") + (st.as ? " · " + st.as + " ast" : ""); };
+  const rotStat = esporte === "biribol" ? { b: "Bloq", as: "Ast" } : { b: "Toco", as: "Ast", ro: "RO", rd: "RD", rb: "Rou" };
+  const titStat = { b: esporte === "biribol" ? "Bloqueio" : "Toco", as: "Assistência", ro: "Rebote ofensivo", rd: "Rebote defensivo", rb: "Roubada de bola" };
+  const botoesExtra = (m, l, p, q) => (esporte === "biribol" ? ["b", "as"] : ["b", "as", "ro", "rd", "rb"]).map(t => h("button", { type: "button", class: "ghost t-mini avp-x", title: titStat[t] + " de " + p.nome, onclick: () => extraAtl(m, p.id, l, t, q) }, "+" + rotStat[t]));
+  const linhaStat = (m, id) => { const st = (m.stats || {})[id] || {}; return (st.p || 0) + " pts" + (st.b ? " · " + st.b + " " + rotStat.b.toLowerCase() : "") + (st.as ? " · " + st.as + " ast" : "") + ((st.ro || 0) + (st.rd || 0) ? " · " + ((st.ro || 0) + (st.rd || 0)) + " reb" : "") + (st.rb ? " · " + st.rb + " rou" : ""); };
   const ultimoDe = (m, pid) => { const hs = m.hist || []; for (let i = hs.length - 1; i >= 0; i--) if (hs[i].pid === pid) return i; return -1; };
   const avatar = n => ctx.avatar ? ctx.avatar(n) : h("span", { class: "el-av el-ini", "aria-hidden": "true", text: (iniciaisUnicas([n])[n] || "?") });
   const fotoMan = id => (E && E.fotosMan && E.fotosMan[id]) || null;
@@ -893,8 +894,8 @@ function montarTx(ctx) {
       avatar(p.nome), h("span", { class: "avp-ini", text: p.num ?? p.ini ?? "" }), h("span", { class: "avp-nome", text: p.nome }), h("b", { class: "avp-pts", text: linhaStat(m, p.id) }),
       h("div", { class: "avp-bts" }, botoes(l, p)));
     return h("details", { class: "t-card avp", open: abrePts, ontoggle: e => { abrePts = e.currentTarget.open; } },
-      h("summary", { text: "Pontos, " + (esporte === "biribol" ? "bloqueios" : "tocos") + " e assistências por atleta (cards da live e Desempenho)" }),
-      h("p", { class: "cap", text: "O ponto do atleta já soma no placar do time; " + (esporte === "biribol" ? "bloqueio" : "toco") + " e assistência contam só para o atleta. \"−\" desfaz o último lance dele. Os números ficam guardados na aba Desempenho." }),
+      h("summary", { text: "Pontos, " + (esporte === "biribol" ? "bloqueios e assistências" : "tocos, assistências, rebotes e roubadas") + " por atleta (cards da live e Desempenho)" }),
+      h("p", { class: "cap", text: "O ponto do atleta já soma no placar do time; " + (esporte === "biribol" ? "bloqueio e assistência contam" : "toco, assistência, rebote (RO = ofensivo, RD = defensivo) e roubada (Rou) contam") + " só para o atleta. \"−\" desfaz o último lance dele. Os números ficam guardados na aba Desempenho." }),
       ["a", "b"].map(l => h("div", { class: "avp-eq", style: "--c:" + (l === "a" ? "#1f5fd1" : "#d8262d") }, h("b", { class: "avp-tit", text: nomes[l] }),
         ...[...(jog[l] || [])].sort((x, y) => (esporte !== "biribol" ? (y.on ? 1 : 0) - (x.on ? 1 : 0) : 0) || String(x.nome).localeCompare(String(y.nome), "pt")).map(p => lin(l, p)))));
   }

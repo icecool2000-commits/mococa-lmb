@@ -14,7 +14,7 @@ export const ESTILOS = [["tv", "TV (clássico)"], ["fig", "Figurinha"]];
 export const MODELOS = [["lt", "Tarja inferior"], ["lat", "Card lateral (destaque)"], ["mu", "Matchup (frente a frente)"]]; // + "eq" (equipes x equipes: VS / placar final), mostrado pelos botões próprios do painel
 // listas por esporte: definirEsporte("biribol" | "basquete") troca o que o painel e o overlay oferecem
 const LISTAS = {
-  basquete: { STATS: [["PTS", "Pontos"], ["3PT", "Cestas de 3"], ["2PT", "Cestas de 2"], ["LL", "Lances livres"], ["AST", "Assistências"], ["TOC", "Tocos"], ["FAL", "Faltas"]],
+  basquete: { STATS: [["PTS", "Pontos"], ["3PT", "Cestas de 3"], ["2PT", "Cestas de 2"], ["LL", "Lances livres"], ["AST", "Assistências"], ["TOC", "Tocos"], ["REB", "Rebotes"], ["RO", "Rebotes ofensivos"], ["RD", "Rebotes defensivos"], ["ROU", "Roubadas de bola"], ["FAL", "Faltas"]],
     ST_PADRAO: ["PTS", "3PT", "AST"], POSICOES: ["Armador", "Ala-armador", "Ala", "Ala-pivô", "Pivô"],
     ROTULOS: { lt: ["Em quadra", "Cestinha do jogo", "Titular", "Entrou agora"], lat: ["Destaque do jogo", "MVP", "Cestinha", "Jogador da partida"], mu: ["Frente a frente", "Duelo", "Cestinhas"] } },
   biribol: { STATS: [["PTS", "Pontos"], ["BLQ", "Bloqueios"], ["AST", "Assistências"], ["CAR", "Cartões"]],
@@ -43,7 +43,7 @@ export function statsJogo(J, pid) {
   let pct = null; const lado = (J && J.simAtl && J.simAtl[pid] && J.simAtl[pid].lado) || (ladoDe && ladoDe(pid)) || null;
   if (lado && J && J.stats) { let tot = 0; Object.entries(J.stats).forEach(([id, x]) => { const l = (J.simAtl && J.simAtl[id] && J.simAtl[id].lado) || (ladoDe && ladoDe(id)); if (l === lado) tot += (x && x.p) || 0; }); pct = tot ? Math.round((s.p || 0) / tot * 100) : 0; }
   const q = est && est.q, pq = q && s.pq ? s.pq[q] || 0 : null;
-  return { PTS: s.p || 0, "3PT": s.c3 || 0, "2PT": s.c2 || 0, LL: ll ? ll.c + "/" + ll.t : s.c1 || 0, AST: s.as || 0, TOC: s.b || 0, BLQ: s.b || 0, CAR: car, FAL: f ? f.n || 0 : est ? 0 : "–",
+  return { PTS: s.p || 0, "3PT": s.c3 || 0, "2PT": s.c2 || 0, LL: ll ? ll.c + "/" + ll.t : s.c1 || 0, AST: s.as || 0, TOC: s.b || 0, BLQ: s.b || 0, REB: (s.ro || 0) + (s.rd || 0), RO: s.ro || 0, RD: s.rd || 0, ROU: s.rb || 0, CAR: car, FAL: f ? f.n || 0 : est ? 0 : "–",
     LLP: llp == null ? "–" : llp + "%", LLCT: ll ? ll.c + "/" + ll.t : "", PCT: pct == null ? "–" : pct + "%", PQ: pq == null ? "–" : pq, QN: q || "" };
 }
 export const temStats = (J, pid) => !!(J && ((J.stats && J.stats[pid]) || (J.mesa && J.mesa.ev && J.mesa.ev.some(e => e && (e.quem === pid || e.aid === pid)))));
@@ -109,7 +109,7 @@ const partes = nome => {
   const p = base.split(/\s+/).filter(Boolean), ult = p.length ? p.pop() : "Atleta";
   return [[p.join(" "), ap ? "“" + ap + "”" : ""].filter(Boolean).join(" "), ult];
 };
-const ROT_ST = { PTS: "PTS", "3PT": "3PTS", "2PT": "2PTS", LL: "LL", AST: "AST", TOC: "TOCOS", FAL: "FALTAS", BLQ: "BLOQ", CAR: "CARTÕES" };
+const ROT_ST = { PTS: "PTS", "3PT": "3PTS", "2PT": "2PTS", LL: "LL", AST: "AST", TOC: "TOCOS", REB: "REB", RO: "REB OF", RD: "REB DEF", ROU: "ROUBOS", FAL: "FALTAS", BLQ: "BLOQ", CAR: "CARTÕES" };
 // foto com zoom e posição (z = escala, x/y = deslocamento em % do quadro); sem foto = silhueta com o número
 function foto(p, cls) {
   const box = el("div", "nc-fq " + (cls || "")), w = el("div", "nc-fw");

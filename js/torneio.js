@@ -1407,7 +1407,7 @@ export function montarTorneio(ctx) {
       if (LADO) lista.append(h("div", { class: "t-satl-cab" }, eqTag(j[l]), h("b", { text: BIR ? (l === "a" ? r0.sa : r0.sb) : (l === "a" ? r0.pa : r0.pb) })));
       if (eq && (eq.tecnico || eq.capitao)) { const cp = (eq.atletas || []).find(a => a.id === eq.capitao);
         lista.append(h("p", { class: "cap t-comissao", text: [eq.tecnico && "Técnico: " + eq.tecnico, cp && "Capitão: nº " + (cp.num ?? "–") + " " + cp.nome].filter(Boolean).join(" · ") })); }
-      if (!ats.length) lista.append(h("p", { class: "cap", text: "Cadastre os atletas na aba Equipes para marcar pontos, " + (BIR ? "bloqueios" : "tocos") + " e assistências." }));
+      if (!ats.length) lista.append(h("p", { class: "cap", text: "Cadastre os atletas na aba Equipes para marcar pontos, " + (BIR ? "bloqueios e assistências." : "tocos, assistências, rebotes e roubadas de bola.") }));
       ats.forEach(a => {
         const s = st(a.id);
         const btn = (rot, fn, cls, curto) => h("button", { type: "button", class: "t-sb " + (cls || ""), disabled: !ed || fim, title: rot.replace("+", ""), onclick: fn }, (modoCorrigir ? (LADO && curto ? "−" + curto : rot.replace("+", "−")) : (LADO && curto ? curto : rot)));
@@ -1419,9 +1419,12 @@ export function montarTorneio(ctx) {
           !BIR && h("div", { class: "t-cestas", title: "Cestas de 3, cestas de 2 e lances livres convertidos" },
             h("span", { class: "c3" }, h("b", { text: s.c3 || 0 }), " de 3"), h("span", { class: "c2" }, h("b", { text: s.c2 || 0 }), " de 2"),
             h("span", { class: "c1" }, h("b", { text: s.c1 || 0 }), " LL" + (MESA && j.mesa ? (() => { const e = BQ.estado(j), x = e && e.ll[a.id]; return x ? " (" + x.c + "/" + x.t + ")" : ""; })() : ""))),
+          !BIR && h("div", { class: "t-cestas t-reb", title: "Rebotes ofensivos, rebotes defensivos e roubadas de bola" },
+            h("span", { class: "rb-o" }, h("b", { text: s.ro || 0 }), " reb. of."), h("span", { class: "rb-d" }, h("b", { text: s.rd || 0 }), " reb. def."), h("span", { class: "rb-r" }, h("b", { text: s.rb || 0 }), " roubo" + ((s.rb || 0) === 1 ? "" : "s"))),
           ed && !fim && h("div", { class: "t-sabtns" },
             BIR ? btn("+Ponto", () => marcarPonto(a.id, 1), "", "+Pto") : [btn("+1", () => marcarPonto(a.id, 1)), btn("+2", () => marcarPonto(a.id, 2)), btn("+3", () => marcarPonto(a.id, 3))],
             btn(BIR ? "+Bloq" : "+Toco", () => marcarStat(a.id, "b"), "sec", BIR ? "Blq" : "Toco"), btn("+Assist", () => marcarStat(a.id, "as"), "sec", "Ast"),
+            !BIR && [btn("+Reb. Of.", () => marcarStat(a.id, "ro"), "sec reb", "RO"), btn("+Reb. Def.", () => marcarStat(a.id, "rd"), "sec reb", "RD"), btn("+Roubo", () => marcarStat(a.id, "rb"), "sec reb", "Rou")],
             oMesa && btn("+Falta", () => { if (modoCorrigir) BQ.tirarFalta(oMesa, a.id); else { BQ.abrirFaltaRapida(j.id, l, a.id); render(); } }, "falta" + (BQ.faltaRapidaAberta(j.id, a.id) ? " aberta" : ""), "Falta"),
             oMesa && BQ.botaoSub(oMesa, a.id, l)),
           ed && !fim && oMesa && BQ.faltaRapidaAberta(j.id, a.id) && BQ.faltaRapida(oMesa, a.id, l),
@@ -1738,6 +1741,8 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
         [BIR ? "Jogos no tiebreak" : "Jogos com prorrogação", extras, Math.round(extras / js.length * 100) + "% dos jogos"],
         [BIR ? "Bloqueios" : "Tocos", totB, "média " + fmt1(totB / js.length) + " por jogo"],
         ["Assistências", totA, "média " + fmt1(totA / js.length) + " por jogo"]];
+      if (!BIR) { const sm = k => Object.values(sa).reduce((t, x) => t + (x[k] || 0), 0), tro = sm("ro"), trd = sm("rd"), trb = sm("rb");
+        if (tro + trd + trb > 0) tiles.push(["Rebotes", tro + trd, tro + " ofensivos · " + trd + " defensivos"], ["Roubadas de bola", trb, "média " + fmt1(trb / js.length) + " por jogo"]); }
       if (!BIR) tiles.push(["Empates", js.length - decididos, "na fase de classificação"]);
       rel.blocos.push({ t: "quadros", titulo: "Estatísticas gerais", itens: tiles.map(([a, b, c]) => [a, b, c]) });
       w.append(h("div", { class: "card" }, h("h3", { text: "Estatísticas gerais" }), h("p", { class: "cap", text: "Números do filtro escolhido acima" }),
@@ -1777,7 +1782,7 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
       h("h3", { text: "Pontuação por equipe" }),
       h("select", { "aria-label": "Equipe", class: "t-sel-eq", onchange: e => { equipeSel = e.target.value; render(); } }, T.equipes.map(e => h("option", { value: e.id, selected: e.id === equipeSel }, e.nome))),
       h("p", { class: "cap", text: "Do maior para o menor pontuador · " + (BIR ? "blq = bloqueios" : "toco") + ", ast = assistências" }),
-      barrasH(daEq.map((a, i) => ({ nome: (a.num != null ? "#" + a.num + " " : "") + a.nome, v: a.p, extra: (BIR ? "" : (a.c3 || 0) + "×3 · " + (a.c2 || 0) + "×2 · " + (a.c1 || 0) + " LL · ") + a.b + (BIR ? " blq · " : " toco · ") + a.as + " ast", hi: i === 0 && a.p > 0 })), "Sem atletas cadastrados.")));
+      barrasH(daEq.map((a, i) => ({ nome: (a.num != null ? "#" + a.num + " " : "") + a.nome, v: a.p, extra: (BIR ? "" : (a.c3 || 0) + "×3 · " + (a.c2 || 0) + "×2 · " + (a.c1 || 0) + " LL · ") + a.b + (BIR ? " blq · " : " toco · ") + a.as + " ast" + (BIR ? "" : " · " + ((a.ro || 0) + (a.rd || 0)) + " reb · " + (a.rb || 0) + " rou"), hi: i === 0 && a.p > 0 })), "Sem atletas cadastrados.")));
     const comJogo = todosAtl.filter(a => jogaram.has(a.eid));
     const top10 = [...comJogo].sort((x, y) => y.p - x.p || x.nome.localeCompare(y.nome, "pt-BR")).slice(0, 10);
     const bot10 = [...comJogo].sort((x, y) => x.p - y.p || x.nome.localeCompare(y.nome, "pt-BR")).slice(0, 10);
@@ -1786,6 +1791,7 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
     w.append(h("div", { class: "card" }, h("h3", { text: "10 maiores pontuadores" }), h("p", { class: "cap", text: "Geral do filtro escolhido" }), barrasH(top10.map((a, i) => ({ ...lin(a), hi: i === 0 && a.p > 0 })), "Sem dados ainda.")));
     w.append(h("div", { class: "card" }, h("h3", { text: "10 menores pontuadores" }), h("p", { class: "cap", text: "Entre atletas de equipes que jogaram" }), barrasH(bot10.map(lin), "Sem dados ainda.", true)));
     if (!BIR) statsCestas(w, rel, js, todosAtl, relBar);
+    if (!BIR) statsRebotes(w, rel, js, todosAtl, relBar);
     if (!BIR) statsMesa(w, rel, js, todosAtl, relBar);
     // pontos das equipes por fase
     const fasesTab = [...new Set(js.map(faseDe))].sort((a, b) => ordemF.indexOf(a) - ordemF.indexOf(b));
@@ -1879,6 +1885,27 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
         h("tbody", null, linhas.map(l => h("tr", null, l.map((v, i) => h("td", { class: i ? null : "l", text: v })))))))));
     rel.blocos.push({ t: "tabela", titulo: "Cestas de 3, de 2 e lances livres por equipe", cab, linhas });
     [["Mais cestas de 3", t3], ["Mais cestas de 2", t2], ["Mais lances livres convertidos", t1]].forEach(([tit, it]) => {
+      w.append(h("div", { class: "card" }, h("h3", { text: tit }), h("p", { class: "cap", text: "10 primeiros do filtro escolhido" }), barrasH(it, "Sem dados ainda.", false, false)));
+      relBar(tit, "10 primeiros do filtro escolhido", it);
+    });
+  }
+  // basquete: rebotes ofensivos (ro), defensivos (rd) e roubadas de bola (rb) marcados por atleta na súmula
+  function statsRebotes(w, rel, js, todosAtl, relBar) {
+    const com = todosAtl.filter(a => (a.ro || 0) + (a.rd || 0) + (a.rb || 0) > 0);
+    if (!com.length) return;
+    const E = {}, f1 = v => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",");
+    com.forEach(a => { const y = E[a.eid] || (E[a.eid] = { nome: a.enome, ro: 0, rd: 0, rb: 0 }); y.ro += a.ro || 0; y.rd += a.rd || 0; y.rb += a.rb || 0; });
+    const jogosEq = id => js.filter(j => j.a === id || j.b === id).length || 1;
+    const cab = ["Equipe", "Reb. ofensivos", "Reb. defensivos", "Rebotes", "Rebotes por jogo", "Roubadas", "Roubadas por jogo"];
+    const linhas = Object.entries(E).sort((x, y) => (y[1].ro + y[1].rd) - (x[1].ro + x[1].rd) || x[1].nome.localeCompare(y[1].nome, "pt-BR")).map(([id, y]) => [y.nome, y.ro, y.rd, y.ro + y.rd, f1((y.ro + y.rd) / jogosEq(id)), y.rb, f1(y.rb / jogosEq(id))]);
+    const top = (fv, rot) => [...com].filter(a => fv(a) > 0).sort((x, y) => fv(y) - fv(x) || x.nome.localeCompare(y.nome, "pt-BR")).slice(0, 10)
+      .map((a, i) => ({ nome: a.nome, sub: a.enome, v: fv(a), fmt: fv(a), extra: rot(a), hi: i === 0 }));
+    const tR = top(a => (a.ro || 0) + (a.rd || 0), a => (a.ro || 0) + " of. · " + (a.rd || 0) + " def."), tO = top(a => a.ro || 0, a => (a.rd || 0) + " defensivos"), tD = top(a => a.rd || 0, a => (a.ro || 0) + " ofensivos"), tB = top(a => a.rb || 0, a => a.p + " pts · " + (a.as || 0) + " ast");
+    w.append(h("div", { class: "card" }, h("h3", { text: "Rebotes e roubadas de bola" }), h("p", { class: "cap", text: "Por equipe, no filtro escolhido" }),
+      h("div", { class: "tablebox" }, h("table", { class: "t-tab" }, h("thead", null, h("tr", null, cab.map((c, i) => h("th", { class: i ? null : "l", text: c })))),
+        h("tbody", null, linhas.map(l => h("tr", null, l.map((v, i) => h("td", { class: i ? null : "l", text: v })))))))));
+    rel.blocos.push({ t: "tabela", titulo: "Rebotes e roubadas de bola por equipe", cab, linhas });
+    [["Mais rebotes", tR], ["Mais rebotes ofensivos", tO], ["Mais rebotes defensivos", tD], ["Mais roubadas de bola", tB]].forEach(([tit, it]) => { if (!it.length) return;
       w.append(h("div", { class: "card" }, h("h3", { text: tit }), h("p", { class: "cap", text: "10 primeiros do filtro escolhido" }), barrasH(it, "Sem dados ainda.", false, false)));
       relBar(tit, "10 primeiros do filtro escolhido", it);
     });

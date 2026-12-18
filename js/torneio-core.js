@@ -187,8 +187,9 @@ export function ordenarQualificados(porGrupo /* [[rows classificados do grupo]] 
 export function statsAtletas(jogos) {
   const s = {};
   jogos.forEach(j => Object.entries(j.stats || {}).forEach(([aid, v]) => {
-    const x = s[aid] || (s[aid] = { p: 0, b: 0, as: 0, jogos: 0, c1: 0, c2: 0, c3: 0 });
+    const x = s[aid] || (s[aid] = { p: 0, b: 0, as: 0, jogos: 0, c1: 0, c2: 0, c3: 0, ro: 0, rd: 0, rb: 0 });
     x.p += v.p || 0; x.b += v.b || 0; x.as += v.as || 0; x.jogos++;
+    x.ro += v.ro || 0; x.rd += v.rd || 0; x.rb += v.rb || 0; // basquete: rebotes ofensivos, defensivos e roubadas de bola
     x.c1 += v.c1 || 0; x.c2 += v.c2 || 0; x.c3 += v.c3 || 0; // basquete: lances livres, cestas de 2 e de 3
   }));
   return s;
@@ -397,7 +398,7 @@ export const potencia2 = n => n >= 1 && (n & (n - 1)) === 0;
    relógio (rel) fica com quem mexeu por último; o resto fica com este aparelho. */
 const ehObj = v => v && typeof v === "object" && !Array.isArray(v);
 const igual = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
-const CONTADOR = /^(stats\.[^.]+\.(p|b|as|c1|c2|c3)|stats\.[^.]+\.pq\.[^.]+|periodos\[[^\]]+\]\.(a|b)|sets\[\d+\]\.(a|b))$/;
+const CONTADOR = /^(stats\.[^.]+\.(p|b|as|c1|c2|c3|ro|rd|rb)|stats\.[^.]+\.pq\.[^.]+|periodos\[[^\]]+\]\.(a|b)|sets\[\d+\]\.(a|b))$/;
 const chaveLog = x => ehObj(x) && x.k ? "k:" + x.k : "j:" + JSON.stringify(x);
 function mesclarLog(b, l, c) {
   b = b || []; l = l || []; c = c || [];

@@ -127,7 +127,7 @@ async function arteCraque(x, d) {
   if (pn) texto(g, pn.toUpperCase(), 60, H - 352, W - 120, 44, { peso: 500, al: "left" });
   texto(g, un.toUpperCase(), 56, H - 236, W - 110, 120, { fam: ANTON, al: "left", sombra: 10 });
   const esc = await img(a.eq.escudo); if (esc) conter(g, esc, W - 190, H - 360, 130, 130);
-  const itens = d.BIR ? [["PTS", s.p || 0], ["BLOQ", s.b || 0], ["AST", s.as || 0]] : [["PTS", s.p || 0], ["3PT", s.c3 || 0], ["AST", s.as || 0], ["TOCOS", s.b || 0]];
+  const itens = d.BIR ? [["PTS", s.p || 0], ["BLOQ", s.b || 0], ["AST", s.as || 0]] : [["PTS", s.p || 0], ["3PT", s.c3 || 0], ["AST", s.as || 0], ...((s.ro || 0) + (s.rd || 0) ? [["REB", (s.ro || 0) + (s.rd || 0)]] : [["TOCOS", s.b || 0]])];
   const bw = (W - 120 - (itens.length - 1) * 16) / itens.length;
   itens.forEach(([r2, v], i) => { const bx = 60 + i * (bw + 16), by = H - 200; g.save(); rr(g, bx, by, bw, 150, 18); g.fillStyle = "rgba(255,255,255,.12)"; g.fill(); g.restore();
     texto(g, String(v), bx + bw / 2, by + 98, bw - 20, 84, { fam: ANTON, cor: rgb(cor2) }); texto(g, r2, bx + bw / 2, by + 136, bw - 20, 26, { peso: 700, cor: "rgba(255,255,255,.8)" }); });
@@ -139,8 +139,8 @@ async function arteCraque(x, d) {
 // até 3 atletas da equipe que mais produziram no jogo (pontos, depois cestas de 3/bloqueios/tocos e assistências)
 function destaquesDe(d, e) {
   const ids = new Set((e.atletas || []).map(a => a.id));
-  return Object.keys(d.st).filter(id => ids.has(id)).map(id => { const s = d.st[id] || {}; return { id, a: { ...(e.atletas.find(a => a.id === id)), eq: e }, s, v: s.p || 0, x: (s.c3 || 0) + (s.b || 0) + (s.as || 0) }; })
-    .filter(c => c.v > 0 || (c.s.b || 0) + (c.s.as || 0) > 0).sort((a, b) => b.v - a.v || b.x - a.x).slice(0, 3);
+  return Object.keys(d.st).filter(id => ids.has(id)).map(id => { const s = d.st[id] || {}; return { id, a: { ...(e.atletas.find(a => a.id === id)), eq: e }, s, v: s.p || 0, x: (s.c3 || 0) + (s.b || 0) + (s.as || 0) + (s.ro || 0) + (s.rd || 0) + (s.rb || 0) }; })
+    .filter(c => c.v > 0 || (c.s.b || 0) + (c.s.as || 0) + (c.s.ro || 0) + (c.s.rd || 0) + (c.s.rb || 0) > 0).sort((a, b) => b.v - a.v || b.x - a.x).slice(0, 3);
 }
 const partesNome = nome => { const ap = String(nome || "").trim().match(/^(.*?)\s*\((.+)\)\s*$/), ps = String(ap ? ap[1] : nome || "").trim().split(/\s+/);
   return ap ? { cima: ap[1], grande: "“" + ap[2] + "”" } : ps.length > 1 ? { cima: ps.slice(0, -1).join(" "), grande: ps[ps.length - 1] } : { cima: "", grande: ps[0] || "?" }; };
@@ -183,7 +183,7 @@ async function arteDestaques(x, d, lado) {
     texto(g, nm.grande.toUpperCase(), bx + cw / 2, y + 84, cw - 24, 50, { fam: ANTON, sombra: 6 });
     texto(g, String(s.p || 0), bx + cw / 2, y + 188, cw - 40, 104, { fam: ANTON, cor: dour, sombra: 8 });
     texto(g, "PONTOS", bx + cw / 2, y + 222, cw - 40, 24, { peso: 700, cor: "rgba(255,255,255,.8)" });
-    const mini = d.BIR ? [["BLOQ", s.b || 0], ["AST", s.as || 0]] : [["3PT", s.c3 || 0], ["LL", s.c1 || 0], ["AST", s.as || 0], ["TOCOS", s.b || 0]];
+    const mini = d.BIR ? [["BLOQ", s.b || 0], ["AST", s.as || 0]] : [["3PT", s.c3 || 0], ["REB", (s.ro || 0) + (s.rd || 0)], ["AST", s.as || 0], ["ROUBOS", s.rb || 0], ["LL", s.c1 || 0], ["TOCOS", s.b || 0]];
     const vis = mini.filter(([, v]) => v > 0).slice(0, 3), mw = (cw - 32) / Math.max(1, vis.length);
     if (vis.length) vis.forEach(([r2, v], k) => { const mx = bx + 16 + k * mw; texto(g, String(v), mx + mw / 2, y + 282, mw - 8, 44, { fam: ANTON }); texto(g, r2, mx + mw / 2, y + 310, mw - 8, 18, { peso: 700, cor: "rgba(255,255,255,.7)" }); });
   });

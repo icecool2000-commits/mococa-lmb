@@ -53,10 +53,10 @@ export function calcularTempo(dados, op = {}) {
           const sg = TQ.seg[a.id] || 0; if (sg <= 0) return;
           const k = chaveNome(a.nome); if (!k) return;
           const st = (j.stats || {})[a.id] || {}, mx = MS ? MS.atl[a.id] || null : null, pm = TQ.pm ? TQ.pm[a.id] : null;
-          const x = atl[k] || (atl[k] = { k, nome: a.nome, eqs: new Set(), nums: new Set(), jt: 0, seg: 0, segEq: 0, p: 0, b: 0, as: 0, c3: 0, c2: 0, c1: 0, f: 0, segF: 0, llc: 0, llt: 0, pm: 0, segPm: 0, jpm: 0, v: 0, porQ: {}, jogos: [], aprox: 0, manual: 0 });
+          const x = atl[k] || (atl[k] = { k, nome: a.nome, eqs: new Set(), nums: new Set(), jt: 0, seg: 0, segEq: 0, p: 0, b: 0, as: 0, c3: 0, c2: 0, c1: 0, ro: 0, rd: 0, rb: 0, f: 0, segF: 0, llc: 0, llt: 0, pm: 0, segPm: 0, jpm: 0, v: 0, porQ: {}, jogos: [], aprox: 0, manual: 0 });
           x.eqs.add(eq.nome); if (a.num != null && a.num !== "") x.nums.add(a.num);
           x.jt++; x.seg += sg; x.segEq += TQ.durTotal || 0; if (venceu) x.v++;
-          x.p += st.p || 0; x.b += st.b || 0; x.as += st.as || 0; x.c3 += st.c3 || 0; x.c2 += st.c2 || 0; x.c1 += st.c1 || 0;
+          x.p += st.p || 0; x.b += st.b || 0; x.as += st.as || 0; x.c3 += st.c3 || 0; x.c2 += st.c2 || 0; x.c1 += st.c1 || 0; x.ro += st.ro || 0; x.rd += st.rd || 0; x.rb += st.rb || 0;
           if (mx) { x.f += mx.f || 0; x.segF += sg; x.llc += mx.llc || 0; x.llt += mx.llt || 0; }
           if (pm != null) { x.pm += pm; x.segPm += sg; x.jpm++; }
           if (TQ.aprox && !TQ.manual[a.id]) x.aprox++; if (TQ.manual[a.id]) x.manual++;
@@ -76,11 +76,12 @@ export function taxas(x) {
   return { min: x.seg / 60, mj: x.jt ? x.seg / 60 / x.jt : null, pctT: x.segEq ? x.seg / x.segEq : null,
     p10: m10 ? x.p / m10 : null, minPt: x.p ? x.seg / 60 / x.p : null, b10: m10 ? x.b / m10 : null, as10: m10 ? x.as / m10 : null,
     prod10: m10 ? (x.p + x.b + x.as) / m10 : null, c310: m10 ? x.c3 / m10 : null, f10: mF ? x.f / mF : null, pm10: mPm && x.jpm ? x.pm / mPm : null,
+    reb10: m10 && (x.ro || 0) + (x.rd || 0) ? ((x.ro || 0) + (x.rd || 0)) / m10 : null, rb10: m10 && x.rb ? x.rb / m10 : null,
     pj: x.jt ? x.p / x.jt : null };
 }
 // média de um grupo de atletas (soma dos números / soma dos minutos)
 export function mediaGrupo(lista) {
-  const s = { seg: 0, segEq: 0, segF: 0, segPm: 0, jt: 0, p: 0, b: 0, as: 0, c3: 0, f: 0, pm: 0, jpm: 0 };
+  const s = { seg: 0, segEq: 0, segF: 0, segPm: 0, jt: 0, p: 0, b: 0, as: 0, c3: 0, ro: 0, rd: 0, rb: 0, f: 0, pm: 0, jpm: 0 };
   lista.forEach(x => Object.keys(s).forEach(k => s[k] += x[k] || 0));
   return { ...s, ...taxas(s) };
 }
@@ -93,6 +94,8 @@ export const METRICAS = [
   { k: "prod10", rot: "Produção por 10 min (pts + tocos + ast.)", f: f1, alto: true, expl: "pontos + tocos + assistências por 10 min" },
   { k: "as10", rot: "Assistências por 10 min", f: f1, alto: true },
   { k: "b10", rot: "Tocos por 10 min", f: f1, alto: true },
+  { k: "reb10", rot: "Rebotes por 10 min", f: f1, alto: true, expl: "ofensivos + defensivos" },
+  { k: "rb10", rot: "Roubadas de bola por 10 min", f: f1, alto: true },
   { k: "c310", rot: "Cestas de 3 por 10 min", f: f2, alto: true },
   { k: "f10", rot: "Faltas por 10 min", f: f1, alto: false, expl: "menos = melhor" },
   { k: "min", rot: "Minutos em quadra (total)", f: v => minTxt(v * 60), alto: true },
@@ -117,7 +120,7 @@ export function specRanking(R, lista, minSeg, tit, sub) {
     "Pontos por 10 min = pontos ÷ minutos em quadra × 10 (10 min = um quarto padrão). Minutos por ponto = tempo em quadra para cada ponto (menos é melhor).",
     "+/- = saldo de pontos da equipe com o atleta em quadra. Rankings por taxa só com quem jogou pelo menos " + minTxt(minSeg) + " min.",
     "Jogos com tempo: " + R.jogosT + (R.jogosSem ? " · sem tempo registrado (ficaram de fora): " + R.jogosSem : "") + (R.aprox ? " · com substituições sem relógio (tempo aproximado): " + R.aprox : "")] }];
-  ["p10", "minPt", "pm10", "prod10", "as10", "b10", "f10", "min"].forEach(k => {
+  ["p10", "minPt", "pm10", "prod10", "as10", "b10", "reb10", "rb10", "f10", "min"].forEach(k => {
     const r = ranking(lista, k, minSeg); if (!r.length) return; const m = MET[k];
     bl.push({ t: "barras", titulo: m.rot + (m.alto ? "" : " (menos é melhor)"), itens: r.map((x, i) => ({ nome: x.nome, sub: x.eqs.join(", "), v: k === "minPt" || k === "f10" ? 1 / Math.max(0.01, x[k]) : Math.max(0, x[k]), txt: m.f(x[k]), extra: minR(x.seg) + " · " + x.p + " pts", hi: i === 0 })) });
   });
@@ -127,7 +130,7 @@ export function specRanking(R, lista, minSeg, tit, sub) {
 export function specJogador(x, eqM, geralM, tit, sub) {
   const quad = [["Jogos com tempo", x.jt, x.eqs.join(", ")], ["Minutos em quadra", minTxt(x.seg), minTxt((x.mj || 0) * 60) + " por jogo"], ["% do tempo de jogo", pct(x.pctT), "dos jogos em que entrou"],
     ["Pontos", x.p, f1(x.p10) + " por 10 min"], ["Minutos por ponto", f1(x.minPt), "tempo em quadra para cada ponto"], ["Saldo em quadra (+/-)", x.jpm ? sn(x.pm) : "–", x.jpm ? f1(x.pm10) + " por 10 min" : "sem dados"],
-    ["Produção por 10 min", f1(x.prod10), "pontos + tocos + assistências"], ["Assistências", x.as, f1(x.as10) + " por 10 min"], ["Tocos", x.b, f1(x.b10) + " por 10 min"], ["Faltas", x.f, x.segF ? f1(x.f10) + " por 10 min" : ""]];
+    ["Produção por 10 min", f1(x.prod10), "pontos + tocos + assistências"], ["Assistências", x.as, f1(x.as10) + " por 10 min"], ["Tocos", x.b, f1(x.b10) + " por 10 min"], ...((x.ro || 0) + (x.rd || 0) + (x.rb || 0) ? [["Rebotes", (x.ro || 0) + (x.rd || 0), (x.ro || 0) + " of. · " + (x.rd || 0) + " def. · " + f1(x.reb10) + " por 10 min"], ["Roubadas de bola", x.rb || 0, f1(x.rb10) + " por 10 min"]] : []), ["Faltas", x.f, x.segF ? f1(x.f10) + " por 10 min" : ""]];
   const cmp = ["p10", "minPt", "pm10", "prod10", "as10", "b10", "f10", "mj"].map(k => { const m = MET[k], v = x[k], e = eqM ? eqM[k] : null, g = geralM ? geralM[k] : null;
     const melhor = v == null || g == null ? "" : (m.alto ? v > g : v < g) ? "acima da média" : (m.alto ? v < g : v > g) ? "abaixo da média" : "na média";
     return [m.rot, m.f(v), e == null ? "–" : m.f(e), g == null ? "–" : m.f(g), melhor]; });

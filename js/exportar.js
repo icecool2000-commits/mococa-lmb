@@ -159,7 +159,7 @@ export function montarDados(T, jogos, esporte) {
   // estatísticas
   const sa = C.statsAtletas(fim);
   const jogosEq = {}; fim.forEach(j => { jogosEq[j.a] = (jogosEq[j.a] || 0) + 1; jogosEq[j.b] = (jogosEq[j.b] || 0) + 1; });
-  const atletas = T.equipes.flatMap(e => (e.atletas || []).map(a => { const s = sa[a.id] || { p: 0, b: 0, as: 0 }; const nj = jogosEq[e.id] || 0; return { ...a, nome: a.nome + (e.capitao === a.id ? " (C)" : ""), equipe: e.nome, eid: e.id, p: s.p, b: s.b, as: s.as, c3: s.c3 || 0, c2: s.c2 || 0, c1: s.c1 || 0, nj, med: nj ? s.p / nj : 0 }; }));
+  const atletas = T.equipes.flatMap(e => (e.atletas || []).map(a => { const s = sa[a.id] || { p: 0, b: 0, as: 0 }; const nj = jogosEq[e.id] || 0; return { ...a, nome: a.nome + (e.capitao === a.id ? " (C)" : ""), equipe: e.nome, eid: e.id, p: s.p, b: s.b, as: s.as, c3: s.c3 || 0, c2: s.c2 || 0, c1: s.c1 || 0, ro: s.ro || 0, rd: s.rd || 0, rb: s.rb || 0, nj, med: nj ? s.p / nj : 0 }; }));
   const pts = {}, vd = {}, medEq = {};
   T.equipes.forEach(e => { pts[e.id] = { geral: { pf: 0, pc: 0, n: 0 } }; vd[e.id] = {}; });
   fim.forEach(j => {
@@ -192,12 +192,15 @@ export function montarDados(T, jogos, esporte) {
     [BIR ? "Jogos no tiebreak" : "Jogos com prorrogação", extras, nJ ? Math.round(extras / nJ * 100) + "% dos jogos" : ""],
     [BIR ? "Bloqueios" : "Tocos", totB, nJ ? "média " + f1(totB / nJ) + " por jogo" : ""],
     ["Assistências", totA, nJ ? "média " + f1(totA / nJ) + " por jogo" : ""]];
+  if (!BIR) { const tro = atletas.reduce((s, a) => s + a.ro, 0), trd = atletas.reduce((s, a) => s + a.rd, 0), trb = atletas.reduce((s, a) => s + a.rb, 0);
+    if (tro + trd + trb > 0) numeros.push(["Rebotes", tro + trd, tro + " ofensivos · " + trd + " defensivos"], ["Roubadas de bola", trb, nJ ? "média " + f1(trb / nJ) + " por jogo" : ""]); }
   if (!BIR) numeros.push(["Empates", empates, "na classificação"]);
   const porFase = fases.map(f => { const js = fim.filter(j => faseDe(j) === f); const p = js.reduce((s, j) => { const r = res(j); return s + r.pa + r.pb; }, 0); return { fase: f, n: js.length, med: js.length ? p / js.length : 0 }; });
   const jogados = fim.length ? new Set(fim.flatMap(j => [j.a, j.b])) : new Set();
   const geral = C.classificacaoGeral(esporte, T, jogos, nome);
   etapas.forEach((e, i) => { e.final = geral.porEtapa[i]; });
-  return { T, BIR, etapas, numero, nome, res, faseDe, fim, reais, fases, equipes, atletas, numeros, porFase, jogados, geral, atletasLbl: BIR ? "Bloq." : "Tocos" };
+  const temReb = !BIR && atletas.some(a => a.ro + a.rd + a.rb > 0);
+  return { T, BIR, etapas, numero, nome, res, faseDe, fim, reais, fases, equipes, atletas, numeros, porFase, jogados, geral, temReb, atletasLbl: BIR ? "Bloq." : "Tocos" };
 }
 
 /* ======================= GRÁFICOS (canvas → PNG, para o Excel) ======================= */
@@ -608,8 +611,8 @@ export async function relatorioPDF(T, jogos, esporte, marca) {
     const ats = D.atletas.filter(a => a.eid === e.id).sort((a, b) => b.p - a.p);
     if (!ats.length) return;
     y = secao(doc, y, e.nome + (e.tecnico ? " · Técnico: " + e.tecnico : ""), logo);
-    const bq = !D.BIR;
-    y = tabela(doc, y, { head: [["Nº", "Atleta", "Jogos", "Pontos", "Média", ...(bq ? ["De 3", "De 2", "LL"] : []), D.atletasLbl, "Assist."]], body: ats.map(a => [a.num ?? "", a.nome, a.nj, a.p, f1(a.med), ...(bq ? [a.c3, a.c2, a.c1] : []), a.b, a.as]),
+    const bq = !D.BIR, rb = !!D.temReb;
+    y = tabela(doc, y, { head: [["Nº", "Atleta", "Jogos", "Pontos", "Média", ...(bq ? ["De 3", "De 2", "LL"] : []), D.atletasLbl, "Assist.", ...(rb ? ["Reb. of.", "Reb. def.", "Roubos"] : [])]], body: ats.map(a => [a.num ?? "", a.nome, a.nj, a.p, f1(a.med), ...(bq ? [a.c3, a.c2, a.c1] : []), a.b, a.as, ...(rb ? [a.ro, a.rd, a.rb] : [])]),
       styles: { fontSize: 8.2, halign: "center", lineColor: "#cfd6de", lineWidth: 0.15 }, columnStyles: { 1: { halign: "left" } },
       didParseCell: d => { if (d.section === "body" && d.row.index === 0 && ats[0].p > 0) d.cell.styles.fontStyle = "bold"; } }, logo);
   });
@@ -804,7 +807,7 @@ export async function relatorioXLSX(T, jogos, esporte, marca) {
   ws = folha(wb, "Atletas", marca, logo, T.nome, "Estatísticas individuais", [24, 6, 26, 8, 9, 9, 9, 9]);
   tituloSecao(ws, "Todos os atletas (ordenado por pontos)", E);
   const bqX = !D.BIR;
-  tabelaXL(ws, ["Equipe", "Nº", "Atleta", "Jogos", "Pontos", "Média", ...(bqX ? ["Cestas de 3", "Cestas de 2", "Lances livres"] : []), D.atletasLbl, "Assist."], [...D.atletas].sort((a, b) => b.p - a.p || a.nome.localeCompare(b.nome)).map(a => [a.equipe, a.num ?? "", a.nome, a.nj, a.p, Math.round(a.med * 10) / 10, ...(bqX ? [a.c3, a.c2, a.c1] : []), a.b, a.as]), E, { esq: [0, 2], negrito: [4], decimal: [5] });
+  tabelaXL(ws, ["Equipe", "Nº", "Atleta", "Jogos", "Pontos", "Média", ...(bqX ? ["Cestas de 3", "Cestas de 2", "Lances livres"] : []), D.atletasLbl, "Assist.", ...(D.temReb ? ["Rebotes ofensivos", "Rebotes defensivos", "Roubadas de bola"] : [])], [...D.atletas].sort((a, b) => b.p - a.p || a.nome.localeCompare(b.nome)).map(a => [a.equipe, a.num ?? "", a.nome, a.nj, a.p, Math.round(a.med * 10) / 10, ...(bqX ? [a.c3, a.c2, a.c1] : []), a.b, a.as, ...(D.temReb ? [a.ro, a.rd, a.rb] : [])]), E, { esq: [0, 2], negrito: [4], decimal: [5] });
   // Gráficos (imagens)
   ws = folha(wb, "Gráficos", marca, logo, T.nome, "Gráficos do torneio", Array(12).fill(10.5));
   const comJogo = D.atletas.filter(a => a.nj);
@@ -836,8 +839,8 @@ function dadosSumula(T, j, esporte) {
     const e = eq(j[l]), ats = [...(e.atletas || [])].sort((x, y) => (x.num ?? 999) - (y.num ?? 999));
     const cart = aid => (j.sancoes || []).filter(x => x.l === l && x.quem === aid && (x.tipo === "amarelo" || x.tipo === "vermelho" || x.tipo === "desq")).map(x => x.tipo === "amarelo" ? "Amarelo" : x.tipo === "desq" ? "Amarelo + Vermelho (fora da etapa)" : "Vermelho").join(" + ");
     const ma = id => (MS && MS.atl[id]) || {}, fTxt = x => x.f ? x.f + (x.T || x.U || x.D ? " (" + [x.T && x.T + "T", x.U && x.U + "U", x.D && "D"].filter(Boolean).join(" ") + ")" : "") + (x.fora === "5 faltas" ? " · fora" : x.fora ? " · desq." : "") : "0";
-    const linhas = ats.map(a => { const s = (j.stats || {})[a.id] || {}, x = ma(a.id); return { num: a.num ?? "", nome: a.nome + (e.capitao === a.id ? " (C)" : ""), min: TQ ? fmtMin(TQ.seg[a.id] || 0) + (TQ.manual[a.id] ? "" : TQ.aprox ? "~" : "") : "", pm: TQ && TQ.pm && TQ.pm[a.id] != null ? (TQ.pm[a.id] > 0 ? "+" : "") + TQ.pm[a.id] : "", p: s.p || 0, b: s.b || 0, as: s.as || 0, cart: cart(a.id), f: fTxt(x), c3: s.c3 || 0, c2: s.c2 || 0, c1: s.c1 || 0, ll: x.llt ? (s.c1 || 0) + " (" + x.llc + "/" + x.llt + ")" : String(s.c1 || 0) }; });
-    const tot = linhas.reduce((t, x) => ({ p: t.p + x.p, b: t.b + x.b, as: t.as + x.as, c3: t.c3 + x.c3, c2: t.c2 + x.c2, c1: t.c1 + x.c1 }), { p: 0, b: 0, as: 0, c3: 0, c2: 0, c1: 0 });
+    const linhas = ats.map(a => { const s = (j.stats || {})[a.id] || {}, x = ma(a.id); return { num: a.num ?? "", nome: a.nome + (e.capitao === a.id ? " (C)" : ""), min: TQ ? fmtMin(TQ.seg[a.id] || 0) + (TQ.manual[a.id] ? "" : TQ.aprox ? "~" : "") : "", pm: TQ && TQ.pm && TQ.pm[a.id] != null ? (TQ.pm[a.id] > 0 ? "+" : "") + TQ.pm[a.id] : "", p: s.p || 0, b: s.b || 0, as: s.as || 0, cart: cart(a.id), f: fTxt(x), c3: s.c3 || 0, c2: s.c2 || 0, c1: s.c1 || 0, ro: s.ro || 0, rd: s.rd || 0, rb: s.rb || 0, ll: x.llt ? (s.c1 || 0) + " (" + x.llc + "/" + x.llt + ")" : String(s.c1 || 0) }; });
+    const tot = linhas.reduce((t, x) => ({ p: t.p + x.p, b: t.b + x.b, as: t.as + x.as, c3: t.c3 + x.c3, c2: t.c2 + x.c2, c1: t.c1 + x.c1, ro: t.ro + x.ro, rd: t.rd + x.rd, rb: t.rb + x.rb }), { p: 0, b: 0, as: 0, c3: 0, c2: 0, c1: 0, ro: 0, rd: 0, rb: 0 });
     const cp = (e.atletas || []).find(a => a.id === e.capitao);
     return { nome: e.nome, linhas, tot, venceu: r.venc === j[l], tecnico: e.tecnico || "", capitao: cp ? "nº " + (cp.num ?? "–") + " " + cp.nome : "" };
   });
@@ -867,8 +870,8 @@ function dadosSumula(T, j, esporte) {
     ...lados.map((l, i) => im("prot_" + "ab"[i]) ? { t: "Capitão em protesto – " + l.nome + (l.capitao ? " (" + l.capitao + ")" : ""), img: im("prot_" + "ab"[i]) } : null).filter(Boolean)];
   const eqOc = l => { const e = eq(j[l]); return { nome: e.nome, atletas: e.atletas || [], tecnico: e.tecnico || "", atec: ((j.fiba || {}).atec || {})[l] || "" }; };
   const ocorr = OC.linhas(j.ocorr, { a: eqOc("a"), b: eqOc("b") }, nomeQB);
-  const temMin = !!TQ, temPm = !!(TQ && TQ.pm);
-  return { temMin, temPm, ocorr, BIR, et, lados, parciais, placar, sancoes, incompleta, temCart, mesa, resultado, arbitros, assinaturas, destaque: destaque && destaque.p ? destaque : null, info: [T.nome, et.nome, j.faseNome].filter(Boolean).join(" · "), quando: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra, fmtData(j.data || et.data), j.hora || et.hora].filter(Boolean).join(" · "),
+  const temMin = !!TQ, temPm = !!(TQ && TQ.pm), temReb = !BIR && lados.some(l => l.tot.ro + l.tot.rd + l.tot.rb > 0); // rebotes e roubadas: colunas só se alguém marcou
+  return { temMin, temPm, temReb, ocorr, BIR, et, lados, parciais, placar, sancoes, incompleta, temCart, mesa, resultado, arbitros, assinaturas, destaque: destaque && destaque.p ? destaque : null, info: [T.nome, et.nome, j.faseNome].filter(Boolean).join(" · "), quando: [(et.localUnico === false && j.local) || et.local || j.local, j.quadra, fmtData(j.data || et.data), j.hora || et.hora].filter(Boolean).join(" · "),
     escudos: ["a", "b"].map(l => eq(j[l]).escudo || null) };
 }
 const nomeSumula = (T, j, D, ext) => arquivo(T, "sumula-" + (D.lados[0].nome + "-x-" + D.lados[1].nome).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase() + "." + ext);
@@ -901,8 +904,8 @@ export async function sumulaPDF(T, j, esporte, marca) {
   D.lados.forEach(l => {
     y = secao(doc, y, "Atletas – " + l.nome, logo);
     if (l.tecnico || l.capitao) { doc.setFontSize(8.5); doc.setTextColor("#444"); doc.text([l.tecnico && "Técnico: " + l.tecnico, l.capitao && "Capitão: " + l.capitao].filter(Boolean).join("   ·   "), 10, y); doc.setTextColor("#1a1a1a"); y += 4; }
-    const cc = D.temCart, mm = !!D.mesa, bq = !D.BIR, tm = !!D.temMin, tp = !!D.temPm, body = l.linhas.length ? l.linhas.map(x => [x.num, x.nome, ...(tm ? [x.min] : []), x.p, ...(bq ? [x.c3, x.c2, x.ll] : []), x.b, x.as, ...(mm ? [x.f] : []), ...(tp ? [x.pm] : []), ...(cc ? [x.cart] : [])]) : [["", "(atletas não cadastrados)", ...(tm ? [""] : []), "", ...(bq ? ["", "", ""] : []), "", "", ...(mm ? [""] : []), ...(tp ? [""] : []), ...(cc ? [""] : [])]];
-    y = tabela(doc, y, { head: [["Nº", "Atleta", ...(tm ? ["Min"] : []), "Pontos", ...(bq ? ["Cestas de 3", "Cestas de 2", "Lances livres"] : []), lbl, "Assist.", ...(mm ? ["Faltas"] : []), ...(tp ? ["+/-"] : []), ...(cc ? ["Cartões"] : [])]], body: [...body, ["", "Total", ...(tm ? [""] : []), l.tot.p, ...(bq ? [l.tot.c3, l.tot.c2, l.tot.c1] : []), l.tot.b, l.tot.as, ...(mm ? [""] : []), ...(tp ? [""] : []), ...(cc ? [""] : [])]],
+    const cc = D.temCart, mm = !!D.mesa, bq = !D.BIR, tm = !!D.temMin, tp = !!D.temPm, rb = !!D.temReb, body = l.linhas.length ? l.linhas.map(x => [x.num, x.nome, ...(tm ? [x.min] : []), x.p, ...(bq ? [x.c3, x.c2, x.ll] : []), x.b, x.as, ...(rb ? [x.ro, x.rd, x.rb] : []), ...(mm ? [x.f] : []), ...(tp ? [x.pm] : []), ...(cc ? [x.cart] : [])]) : [["", "(atletas não cadastrados)", ...(tm ? [""] : []), "", ...(bq ? ["", "", ""] : []), "", "", ...(rb ? ["", "", ""] : []), ...(mm ? [""] : []), ...(tp ? [""] : []), ...(cc ? [""] : [])]];
+    y = tabela(doc, y, { head: [["Nº", "Atleta", ...(tm ? ["Min"] : []), "Pontos", ...(bq ? ["Cestas de 3", "Cestas de 2", "Lances livres"] : []), lbl, "Assist.", ...(rb ? ["Reb. of.", "Reb. def.", "Roubos"] : []), ...(mm ? ["Faltas"] : []), ...(tp ? ["+/-"] : []), ...(cc ? ["Cartões"] : [])]], body: [...body, ["", "Total", ...(tm ? [""] : []), l.tot.p, ...(bq ? [l.tot.c3, l.tot.c2, l.tot.c1] : []), l.tot.b, l.tot.as, ...(rb ? [l.tot.ro, l.tot.rd, l.tot.rb] : []), ...(mm ? [""] : []), ...(tp ? [""] : []), ...(cc ? [""] : [])]],
       styles: { halign: "center", fontSize: 8.5, cellPadding: 1.1 }, columnStyles: { 0: { cellWidth: 14 }, 1: { halign: "left" } },
       didParseCell: d => { if (d.section === "body" && d.row.index === body.length) { d.cell.styles.fontStyle = "bold"; d.cell.styles.fillColor = "#e6f2fb"; } } }, logo);
   });
@@ -948,8 +951,8 @@ export async function sumulaXLSX(T, j, esporte, marca) {
   D.lados.forEach(l => {
     tituloSecao(ws, "Atletas – " + l.nome + (l.tecnico ? " · Técnico: " + l.tecnico : "") + (l.capitao ? " · Capitão: " + l.capitao : ""), E);
     const cc = D.temCart, mm = !!D.mesa, bq = !D.BIR;
-    const tm = !!D.temMin, tp = !!D.temPm;
-    tabelaXL(ws, ["Nº", "Atleta", ...(tm ? ["Min"] : []), "Pontos", ...(bq ? ["Cestas de 3", "Cestas de 2", "Lances livres"] : []), lbl, "Assist.", ...(mm ? ["Faltas"] : []), ...(tp ? ["+/-"] : []), ...(cc ? ["Cartões"] : [])], [...l.linhas.map(x => [x.num, x.nome, ...(tm ? [x.min] : []), x.p, ...(bq ? [x.c3, x.c2, x.ll] : []), x.b, x.as, ...(mm ? [x.f] : []), ...(tp ? [x.pm] : []), ...(cc ? [x.cart] : [])]), ["", "Total", ...(tm ? [""] : []), l.tot.p, ...(bq ? [l.tot.c3, l.tot.c2, l.tot.c1] : []), l.tot.b, l.tot.as, ...(mm ? [""] : []), ...(tp ? [""] : []), ...(cc ? [""] : [])]], E, { esq: [1], negrito: [tm ? 3 : 2], destaque: i => i === l.linhas.length });
+    const tm = !!D.temMin, tp = !!D.temPm, rb = !!D.temReb;
+    tabelaXL(ws, ["Nº", "Atleta", ...(tm ? ["Min"] : []), "Pontos", ...(bq ? ["Cestas de 3", "Cestas de 2", "Lances livres"] : []), lbl, "Assist.", ...(rb ? ["Rebotes ofensivos", "Rebotes defensivos", "Roubadas de bola"] : []), ...(mm ? ["Faltas"] : []), ...(tp ? ["+/-"] : []), ...(cc ? ["Cartões"] : [])], [...l.linhas.map(x => [x.num, x.nome, ...(tm ? [x.min] : []), x.p, ...(bq ? [x.c3, x.c2, x.ll] : []), x.b, x.as, ...(rb ? [x.ro, x.rd, x.rb] : []), ...(mm ? [x.f] : []), ...(tp ? [x.pm] : []), ...(cc ? [x.cart] : [])]), ["", "Total", ...(tm ? [""] : []), l.tot.p, ...(bq ? [l.tot.c3, l.tot.c2, l.tot.c1] : []), l.tot.b, l.tot.as, ...(rb ? [l.tot.ro, l.tot.rd, l.tot.rb] : []), ...(mm ? [""] : []), ...(tp ? [""] : []), ...(cc ? [""] : [])]], E, { esq: [1], negrito: [tm ? 3 : 2], destaque: i => i === l.linhas.length });
   });
   if (D.mesa) { tituloSecao(ws, "Faltas de equipe por quarto, tempos e técnico", E); tabelaXL(ws, ["Equipe", "1º Q", "2º Q", "3º Q", "4º Q + prorr.", "Faltas", "Tempos", "Técnico/banco", "Lances livres"], D.mesa, E, { esq: [0] }); }
   if (D.sancoes.length || D.incompleta) { tituloSecao(ws, "Sanções", E); tabelaXL(ws, ["Sanção", "Equipe", "Quem", "Set", "Placar"], [...D.sancoes, ...(D.incompleta ? [[D.incompleta, "", "", "", ""]] : [])], E, { esq: [0, 1, 2] }); }
