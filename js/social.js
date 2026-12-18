@@ -659,6 +659,50 @@ async function arteVS(x, j, fmt) {
   if (!yt) await faixaPat(g, W, H, x.pats, m);
   return c;
 }
+// capa "Jogos do dia" (2 a 4 jogos do mesmo dia numa imagem só): fmt = "yt" (1280x720) | "feed" (1080x1350)
+async function arteDia(x, js, fmt) {
+  const m = x.marca || {}, yt = fmt === "yt", W = yt ? 1280 : 1080, H = yt ? 720 : 1350, [c, g] = tela(W, H), dest = m.destaque || "#f6d20b", dS = luz(hex2(dest)) > 0.6 ? "#111" : "#fff";
+  fundo(g, W, H, m);
+  const sL = yt ? 84 : 110, x0 = yt ? 34 : 50, wl = await logoTopo(g, x, m, x0, yt ? 26 : 50, sL), tx = x0 + (wl ? wl + 20 : 0), d = js[0].data;
+  texto(g, (x.T.nome || "").toUpperCase(), tx, yt ? 64 : 98, W - tx - (yt ? 230 : 50), yt ? 32 : 44, { fam: ANTON, al: "left", sombra: 8 });
+  texto(g, "JOGOS DO DIA" + (d ? " · " + diaSem(d) + " " + dataBR(d) : ""), tx, yt ? 104 : 148, W - tx - (yt ? 230 : 50), yt ? 30 : 38, { peso: 700, al: "left", cor: dest, sombra: 6 });
+  if (yt) aoVivo(g, W - 34, 34, 28, "right");
+  const top0 = yt ? 136 : 200, bot = yt ? 84 : (x.pats && x.pats.some(p => p && p.logo) ? 300 : 210), n = js.length, gap = yt ? 14 : 24, rh = (H - top0 - bot - gap * (n - 1)) / n;
+  const escs = await Promise.all(js.flatMap(j => [ladoPromo(x.T, j.a, j.rotA), ladoPromo(x.T, j.b, j.rotB)].map(L => img(L.escudo))));
+  js.forEach((j, i) => {
+    const y = top0 + i * (rh + gap), A = ladoPromo(x.T, j.a, j.rotA), B = ladoPromo(x.T, j.b, j.rotB), ca = hex2(A.cor1 || m.cor), cb = hex2(B.cor1 || m.escura || "#333");
+    const L = 40, R = W - L, w = R - L, r = Math.min(rh * (yt ? 0.4 : 0.36), yt ? 96 : 110), mid = W / 2;
+    g.save(); rr(g, L, y, w, rh, 22); g.clip();
+    const gr = g.createLinearGradient(L, 0, R, 0); gr.addColorStop(0, rgb(mist(ca, [0, 0, 0], 0.25), 0.92)); gr.addColorStop(0.47, rgb(mist(ca, [0, 0, 0], 0.55), 0.92)); gr.addColorStop(0.53, rgb(mist(cb, [0, 0, 0], 0.55), 0.92)); gr.addColorStop(1, rgb(mist(cb, [0, 0, 0], 0.25), 0.92));
+    g.fillStyle = gr; g.fillRect(L, y, w, rh);
+    g.save(); g.globalAlpha = 0.08; g.strokeStyle = "#fff"; g.lineWidth = 3; for (let k = L - rh; k < R; k += 26) { g.beginPath(); g.moveTo(k, y + rh); g.lineTo(k + rh * 0.6, y); g.stroke(); } g.restore();
+    g.restore();
+    g.save(); rr(g, L, y, w, rh, 22); g.lineWidth = 2; g.strokeStyle = "rgba(255,255,255,.22)"; g.stroke(); g.restore();
+    // escudos nas pontas, nomes por dentro, VS no meio com horário e fase
+    const xa = yt ? L + 30 + r : L + w * 0.22, xb = yt ? R - 30 - r : R - w * 0.22, cy = y + rh / 2 + (yt ? 0 : -18);
+    const pinta = (Lx, im, cx) => { if (Lx.vaga) vaga(g, cx, cy, r, Lx.nome); else escudoOuInicial(g, im, Lx.nome, cx, cy, r, Lx.cor1); };
+    pinta(A, escs[i * 2], xa); pinta(B, escs[i * 2 + 1], xb);
+    const fsN = yt ? 38 : 44, wN = yt ? (mid - 90) - (xa + r + 18) : W * 0.42;
+    if (yt) { texto(g, A.nome.toUpperCase(), xa + r + 18, cy + fsN * 0.36, wN, fsN, { fam: ANTON, al: "left", sombra: 8 }); texto(g, B.nome.toUpperCase(), xb - r - 18, cy + fsN * 0.36, wN, fsN, { fam: ANTON, al: "right", sombra: 8 }); }
+    else { texto(g, A.nome.toUpperCase(), xa, cy + r + 52, w * 0.4, fsN, { fam: ANTON, sombra: 8 }); texto(g, B.nome.toUpperCase(), xb, cy + r + 52, w * 0.4, fsN, { fam: ANTON, sombra: 8 }); }
+    const fsV = yt ? Math.min(78, rh * 0.42) : Math.min(120, rh * 0.36), yV = yt ? cy + fsV * 0.18 : cy + fsV * 0.34;
+    g.save(); g.lineWidth = 8; g.strokeStyle = "rgba(0,0,0,.55)"; g.font = fsV + "px " + ANTON; g.textAlign = "center"; g.strokeText("VS", mid, yV); g.restore();
+    texto(g, "VS", mid, yV, 200, fsV, { fam: ANTON, cor: dest, sombra: 16 });
+    const hora = j.hora ? j.hora.replace(":", "H") : "", fase = (j.faseNome || "").toUpperCase();
+    if (hora) selo(g, mid, y + (yt ? 10 : 16), hora, yt ? 20 : 28, dest, dS, "center");
+    if (fase) texto(g, fase, mid, yt ? y + rh - 14 : y + rh - 20, yt ? 220 : 360, yt ? 18 : 26, { peso: 700, cor: "rgba(255,255,255,.9)", sombra: 4 });
+  });
+  const lc = localDe(js[0], x);
+  if (yt) {
+    g.save(); g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(0, H - 64, W, 64); g.fillStyle = dest; g.fillRect(0, H - 64, W, 5); g.restore();
+    texto(g, [lc, x.canal ? "AO VIVO NO YOUTUBE " + x.canal : "AO VIVO NO YOUTUBE"].filter(Boolean).join("   ·   "), W / 2, H - 20, W - 80, 30, { fam: ANTON });
+  } else {
+    aoVivo(g, W / 2, H - bot + 22, 34, "center");
+    texto(g, [lc, x.canal].filter(Boolean).join(" · ") || "AO VIVO NO YOUTUBE", W / 2, H - bot + 118, W - 120, 34, { peso: 600, cor: "rgba(255,255,255,.85)" });
+    await faixaPat(g, W, H, x.pats, m);
+  }
+  return c;
+}
 // tabela de jogos (feed ou story)
 async function arteAgenda(x, story) {
   const m = x.marca || {}, W = 1080, H = story ? 1920 : 1350, [c, g] = tela(W, H), T = x.T, dest = m.destaque || "#f6d20b";
@@ -793,6 +837,13 @@ export async function gerarPromo(x, opts = {}) {
     add("torneio", "story", "Tabela de jogos (story)", () => arteAgenda(x, true), { legenda: "📅 Tabela de jogos do " + T.nome + tag });
     add("torneio", "feed", "Grupos (feed)", () => arteGrupos(x), { legenda: (x.esporte === "biribol" ? "🏐" : "🏀") + " Os grupos do " + T.nome + tag });
   }
+  // capa "Jogos do dia" para cada dia com 2 a 4 jogos (uma live com todos os jogos do dia)
+  if (!opts.so && opts.dias !== false) { const porDia = {}; lista.forEach(j => { if (j.data) (porDia[j.data] = porDia[j.data] || []).push(j); });
+    Object.entries(porDia).filter(([, js]) => js.length >= 2 && js.length <= 4).forEach(([d, js]) => {
+      const rot = "Jogos do dia " + dataBR(d), leg = (x.esporte === "biribol" ? "🏐 " : "🏀 ") + T.nome + " · Jogos de " + diaSem(d, true) + ", " + dataBR(d) + "\n" + js.map(j => (j.hora ? "⏰ " + j.hora + " · " : "") + nomeJogoTxt(T, j) + (j.faseNome ? " (" + j.faseNome + ")" : "")).join("\n") + (localDe(js[0], x) ? "\n📍 " + localDe(js[0], x) : "") + "\n🔴 Ao vivo no YouTube" + (x.canal ? " " + x.canal : "") + tag;
+      const tit = T.nome + " | " + js.map(j => nomeJogoTxt(T, j)).join(" e ") + " | Ao vivo " + dataBR(d);
+      add("dia", "yt", rot + " (capa YouTube)", () => arteDia(x, js, "yt"), { legenda: leg, ytTitulo: tit.length > 100 ? T.nome + " | Jogos do dia " + dataBR(d) + " | Ao vivo" : tit, ytDesc: leg });
+      add("dia", "feed", rot + " (feed)", () => arteDia(x, js, "feed"), { legenda: leg }); }); }
   if (!opts.so && opts.equipes !== false) (T.equipes || []).forEach(e => add("equipe", "feed", "Elenco – " + e.nome, () => arteElenco(x, e),
     { legenda: "👥 Apresentando o " + e.nome + " no " + T.nome + "\n" + (e.atletas || []).map(a => (a.num != null && a.num !== "" ? a.num + " · " : "") + a.nome + (e.capitao === a.id ? " (C)" : "")).join("\n") + (e.tecnico ? "\nTécnico: " + e.tecnico : "") + tag }));
   if (opts.jogos !== false) lista.forEach(j => { const t = textosYT(x, j), nm = (j.num ? "Jogo " + j.num + " – " : "") + nomeJogoTxt(T, j);
@@ -827,7 +878,7 @@ export function painelPromo(ctx) {
     if (prog) { box.append(hh("p", { class: "cap", text: prog })); return; }
     if (!estado) { box.append(hh("p", { class: "cap", text: ctx.so ? "Capa para a live do YouTube (1280x720) e posts de feed e story deste jogo, com escudos, data e horário. Prontos antes do jogo." : "Capas das lives do YouTube (1280x720) de cada jogo, posts de feed e story (VS dos jogos, capa do torneio, tabela de jogos, grupos e o elenco de cada equipe com as fotos). Tudo pronto antes dos jogos, com título e descrição para agendar a live." }),
       hh("button", { type: "button", onclick: gerar }, "Gerar o material")); return; }
-    const grupos = [["torneio", "Torneio"], ["equipe", "Equipes"], ["jogo", "Jogos"]];
+    const grupos = [["dia", "Jogos do dia (uma live com todos os jogos)"], ["torneio", "Torneio"], ["equipe", "Equipes"], ["jogo", "Jogos"]];
     grupos.forEach(([k, rot]) => { const as = estado.filter(a => a.grupo === k); if (!as.length) return; if (!ctx.so) box.append(hh("h4", { class: "soc-h", text: rot + " (" + as.length + ")" })); box.append(hh("div", { class: "soc-grade" }, as.map(fig))); });
     box.append(hh("p", { class: "cap", text: "Capa do YouTube: no YouTube Studio, ao agendar a live, envie a imagem em “Miniatura” e cole o título e a descrição. Compartilhar abre o Instagram/WhatsApp com a imagem e a legenda copiada." }),
       hh("div", { class: "t-linha" }, hh("button", { type: "button", class: "t-mini", onclick: async () => { try { const z = await zipPromo(estado); baixar(z, nomeArq("divulgacao " + (ctx.nome || "torneio")) + ".zip"); } catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para montar o .zip."); } } }, "⬇ Baixar tudo (.zip)"),
