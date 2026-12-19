@@ -510,6 +510,22 @@ export async function cortar(file, trechos, { onProg, largura = 1280 } = {}) {
 }
 // ctx = { titulo, toast, podeEditar(), guardar(blob, titulo) (opcional, Mídias), inicioVideo(tr) → Promise<ms|null> }
 // atualizar(lista) com as transmissões: [{ tr (início), titulo, fim, videoId, lances: [...] }]
+// player do YouTube que começa em ini e para em fim (segundos); seekTo garante o ponto mesmo quando o embed ignora o start
+function carregarYT(fn) {
+  if (window.YT && window.YT.Player) return fn();
+  const ant = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { if (ant) ant(); fn(); };
+  if (!document.getElementById("yt-api")) document.head.append(hh("script", { id: "yt-api", src: "https://www.youtube.com/iframe_api" }));
+}
+function playerTrecho(vid, ini, fim) {
+  const caixa = hh("div", { class: "soc-player" }), alvo = hh("div"); caixa.append(alvo);
+  const de = Math.floor(ini), ate = Math.ceil(fim);
+  setTimeout(() => carregarYT(() => { if (!alvo.isConnected) return; let t = null;
+    new window.YT.Player(alvo, { videoId: vid, playerVars: { start: de, end: ate, autoplay: 1, playsinline: 1, rel: 0 }, events: {
+      onReady: ev => { try { ev.target.seekTo(de, true); ev.target.playVideo(); } catch (e) {}
+        t = setInterval(() => { if (!caixa.isConnected) { clearInterval(t); return; } try { const c = ev.target.getCurrentTime(); if (c < de - 2) ev.target.seekTo(de, true); else if (c >= ate) { ev.target.pauseVideo(); clearInterval(t); } } catch (e) {} }, 400); } } });
+  }), 0);
+  return caixa;
+}
 // duração (s) de um vídeo do YouTube pelo player escondido (IFrame API, sem chave); null se não der
 const duracoesYT = {};
 function duracaoYT(vid) {
@@ -535,6 +551,12 @@ export function painelMomentos(ctx) {
   const lerVid = txt => { const z = String(txt || "").trim(), m = z.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([\w-]{11})/); return vidOk(m ? m[1] : z); };
   const diaL = ms => new Date(ms).toLocaleDateString("pt-BR");
   const rotG = ls => { const t = (ls.find(l => l.txt) || {}).txt || ""; const m = t.replace(/\s+\d+\s*x\s*\d+\s+/, " x ").replace(/\s*\(.*\)\s*$/, ""); return m || "Jogo"; };
+  const segDoDia = ms => { const d = new Date(ms); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); };
+  const pareceHora = (seg, l) => Math.abs(seg - segDoDia(l.em)) < 90; // digitou a hora do relógio no lugar do tempo do player
+  const durV = {}; // duração já lida de cada vídeo (s)
+  // âncora válida: o Lance 1 não pode cair numa hora do relógio nem depois do fim do vídeo
+  const iniValido = (ini, gl) => { if (!ini) return false; const s1 = (gl[0].em - ini) / 1000, sN = (gl[gl.length - 1].em - ini) / 1000;
+    return s1 >= 0 && !pareceHora(s1, gl[0]) && s1 < 6 * 3600; };
   function grupos() {
     const out = [];
     lista.forEach(t => { const ls = (t.lances || []).filter(l => l && l.em); if (!ls.length) return;
@@ -543,7 +565,7 @@ export function painelMomentos(ctx) {
       Object.entries(mp).forEach(([k, gl]) => { gl.sort((a, b) => a.em - b.em); const cfg = (t.videos || {})[k] || {};
         const mesmoDia = dias.size === 1 && diaL(gl[0].em) === diaL(t.tr);
         out.push({ id: t.tr + "|" + k, t, k, ls: gl, rot: rotG(gl), dia: diaL(gl[0].em), cfg,
-          vid: vidOk(cfg.vid) || (dias.size === 1 ? vidOk(t.videoId) : null), ini: cfg.ini || null, mesmoDia });
+          vid: vidOk(cfg.vid) || (dias.size === 1 ? vidOk(t.videoId) : null), ini: iniValido(cfg.ini, gl) ? cfg.ini : null, iniRuim: !!cfg.ini && !iniValido(cfg.ini, gl), mesmoDia });
       });
     });
     return out.sort((a, b) => b.ls[0].em - a.ls[0].em);
@@ -554,7 +576,8 @@ export function painelMomentos(ctx) {
     const fimTx = g.t.vivo ? null : g.t.fim; if (!g.t.vivo && (!fimTx || diaL(fimTx) !== g.dia)) return;
     duracaoYT(g.vid).then(d => { if (!d) return; const ref = g.t.vivo ? Date.now() : fimTx; const a = ref - d * 1000;
       if (a <= g.ls[0].em && a >= g.ls[0].em - 6 * 3600e3) { estYT[g.id] = a; pintar(); } }); };
-  const ancora = g => g.ini || (g.vid && inicioYT[g.vid]) || estYT[g.id] || (g.mesmoDia ? g.t.tr : null);
+  const cabe = (g, a) => { if (a == null) return false; const d = durV[g.vid]; return !d || (g.ls[g.ls.length - 1].em - a) / 1000 <= d + 30; };
+  const ancora = g => [g.ini, g.vid && inicioYT[g.vid], estYT[g.id], g.mesmoDia ? g.t.tr : null].find(a => a && cabe(g, a)) || null;
   const pos = (g, l) => { const a = ancora(g); return a == null ? null : (l.em - a) / 1000 + ajuste; };
   const lerTempo = txt => { const p = String(txt || "").trim().split(":").map(Number); if (!p.length || p.some(isNaN)) return null; return p.reduce((s, x) => s * 60 + x, 0); };
   function pintar() {
@@ -566,20 +589,25 @@ export function painelMomentos(ctx) {
     const g = gs.find(x => x.id === sel) || gs[0]; sel = g.id; const t = g.t;
     box.append(hh("div", { class: "chips soc-txs" }, gs.slice(0, 16).map(x => hh("button", { type: "button", "aria-pressed": String(x.id === sel), onclick: () => { sel = x.id; saida = []; editVid = null; pintar(); } }, x.rot + " · " + x.dia + " (" + x.ls.length + ")"))));
     if (g.vid && inicioYT[g.vid] === undefined && ctx.inicioVideo) { inicioYT[g.vid] = null; ctx.inicioVideo(t, g.vid).then(v => { if (v) { inicioYT[g.vid] = v; pintar(); } }); }
+    if (g.vid && durV[g.vid] === undefined) { durV[g.vid] = 0; duracaoYT(g.vid).then(d => { if (d) { durV[g.vid] = d; pintar(); } }); }
     if (!g.ini && !(g.vid && inicioYT[g.vid])) estimar(g);
     const ls = g.ls, a0 = ancora(g);
     // vídeo do jogo + calibragem
     const precisa = !g.vid || a0 == null;
+    if (g.iniRuim || (g.ini && !cabe(g, g.ini))) box.append(hh("p", { class: "soc-aviso", text: "⚠ O tempo do Lance 1 salvo não serve (parece a hora do relógio ou passa do fim do vídeo). Acerte com o contador do player do YouTube, ex.: 1:02:30." }));
     if (ctx.salvarVideo && (precisa || editVid === g.id)) {
       const iv = hh("input", { value: g.vid ? "https://youtu.be/" + g.vid : "", placeholder: "https://youtu.be/… (link da live deste jogo)" });
       const it = hh("input", { value: a0 != null ? fmtSeg((ls[0].em - a0) / 1000) : "", placeholder: "ex.: 1:23:45", inputmode: "numeric" });
       box.append(hh("div", { class: "soc-cal" }, hh("b", { text: "Vídeo deste jogo no YouTube" }),
         hh("label", { class: "t-lbl" }, "Link da live (YouTube → Compartilhar → Copiar link)", iv),
-        hh("label", { class: "t-lbl" }, "Em que tempo do vídeo está o Lance 1 (" + new Date(ls[0].em).toLocaleTimeString("pt-BR") + (ls[0].txt ? " · " + ls[0].txt : "") + ")?", it),
-        hh("p", { class: "cap", text: "Abra o vídeo, ache o 1º lance marcado e anote o tempo do player. Os outros lances são calculados a partir dele." }),
+        hh("label", { class: "t-lbl" }, "Tempo do PLAYER do vídeo em que aparece o Lance 1" + (ls[0].txt ? " (placar " + ls[0].txt.replace(/^.*?(\d+\s*x\s*\d+).*$/, "$1") + ")" : ""), it),
+        hh("p", { class: "cap", text: "É o contador do vídeo no YouTube (ex.: 1:02:30 = 1 hora, 2 minutos e 30 segundos desde o começo da live), não a hora do relógio. O lance foi marcado às " + new Date(ls[0].em).toLocaleTimeString("pt-BR") + ". Os outros lances são calculados a partir dele." }),
         hh("div", { class: "t-linha" }, hh("button", { type: "button", onclick: async () => {
           const vid = lerVid(iv.value); if (iv.value.trim() && !vid) { ctx.toast && ctx.toast("Link do YouTube não reconhecido."); return; }
-          const seg = lerTempo(it.value), cfg = { vid: vid || null, ini: seg != null ? ls[0].em - seg * 1000 - ajuste * 1000 : (g.cfg.ini || null) };
+          const seg = lerTempo(it.value);
+          if (seg != null && pareceHora(seg, ls[0])) { ctx.toast && ctx.toast("Esse é o horário do relógio. Digite o tempo do player do vídeo (ex.: 1:02:30)."); return; }
+          const dv = durV[vid || g.vid]; if (seg != null && dv && seg > dv) { ctx.toast && ctx.toast("Esse tempo passa do fim do vídeo (" + fmtSeg(dv) + ")."); return; }
+          const cfg = { vid: vid || null, ini: seg != null ? ls[0].em - seg * 1000 - ajuste * 1000 : (g.cfg.ini || null) };
           try { await ctx.salvarVideo(t, g.k, cfg); g.t.videos = { ...(g.t.videos || {}), [g.k]: cfg }; editVid = null; ctx.toast && ctx.toast("Vídeo do jogo salvo."); pintar(); }
           catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para salvar."); }
         } }, "Salvar"), editVid === g.id && hh("button", { type: "button", class: "ghost", onclick: () => { editVid = null; pintar(); } }, "Cancelar"))));
@@ -591,8 +619,8 @@ export function painelMomentos(ctx) {
         hh("span", { text: " · " + (s == null ? "minuto do vídeo: acerte o Lance 1 acima" : "no vídeo em " + fmtSeg(s) + " (trecho " + fmtSeg(ini) + " → " + fmtSeg(fim) + ")") + (l.txt ? " · " + l.txt : "") }),
         g.vid && ini != null && hh("div", { class: "soc-bts" },
           hh("button", { type: "button", class: "t-mini", onclick: () => { aberto = aberto === chave ? null : chave; pintar(); } }, aberto === chave ? "✕ Fechar" : "▶ Ver o lance"),
-          hh("a", { href: urlLance(ini, fim, true), target: "_blank", rel: "noopener", class: "soc-yt" }, "Abrir no YouTube ↗")),
-        aberto === chave && g.vid && ini != null && hh("div", { class: "soc-player" }, hh("iframe", { src: urlLance(ini, fim, true), title: "Lance " + (i + 1), allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: true })));
+          hh("a", { href: "https://www.youtube.com/watch?v=" + g.vid + "&t=" + Math.floor(ini) + "s", target: "_blank", rel: "noopener", class: "soc-yt", title: "Abre no YouTube já no começo do trecho (lá o vídeo segue depois do lance)" }, "Abrir no YouTube ↗")),
+        aberto === chave && g.vid && ini != null && playerTrecho(g.vid, ini, fim));
     })));
     if (!precisa && ctx.salvarVideo && editVid !== g.id) box.append(hh("button", { type: "button", class: "ghost t-mini", onclick: () => { editVid = g.id; pintar(); } }, "✎ Trocar o vídeo / acertar o tempo do Lance 1"));
     if (!g.vid) box.append(hh("p", { class: "cap", text: "Sem o link do vídeo deste jogo: cole o link acima para os botões do YouTube aparecerem." }));
@@ -629,7 +657,12 @@ export function painelMomentos(ctx) {
   }
   function atualizaProg() { const b = box.querySelector(".soc-prog i"); if (b && prog) b.style.width = Math.round(prog.p * 100) + "%"; }
   pintar();
-  return { el: box, atualizar(l) { const vistos = new Set(); lista = (l || []).filter(x => x && x.tr && !vistos.has(x.tr) && vistos.add(x.tr)); if (!prog) pintar(); } };
+  return { el: box, atualizar(l) { const porTr = new Map(); lista = [];
+    (l || []).forEach(x => { if (!x || !x.tr) return; const j = porTr.get(x.tr);
+      if (!j) { const c = { ...x }; porTr.set(x.tr, c); lista.push(c); return; }
+      // mesma transmissão no ar e no histórico: junta os vídeos salvos nos dois
+      j.videos = { ...(x.videos || {}), ...(j.videos || {}) }; if (!vidOk(j.videoId) && vidOk(x.videoId)) j.videoId = x.videoId; });
+    if (!prog) pintar(); } };
 }
 
 
@@ -967,7 +1000,7 @@ function instalarCSS() {
 .soc-fig figcaption{display:flex;flex-direction:column;gap:4px;font-size:13px}
 .soc-fig small{opacity:.7}
 .soc-bts{display:flex;gap:6px;flex-wrap:wrap}
-.soc-txs button{white-space:normal;text-align:left;max-width:100%}.soc-player{position:relative;width:100%;max-width:560px;aspect-ratio:16/9;margin:6px 0}.soc-player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:8px}.soc-cal{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px dashed var(--line,#8884);border-radius:10px;margin:8px 0}.soc-lances{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.soc-txs button{white-space:normal;text-align:left;max-width:100%}.soc-player{position:relative;width:100%;max-width:560px;aspect-ratio:16/9;margin:6px 0}.soc-player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:8px}.soc-aviso{background:#c4544a22;border:1px solid #c4544a88;border-radius:8px;padding:8px 10px;font-size:.9rem}.soc-cal{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px dashed var(--line,#8884);border-radius:10px;margin:8px 0}.soc-lances{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
 .soc-yt{margin-left:8px;font-weight:700;white-space:nowrap}
 .soc-ajustes{flex-wrap:wrap}.soc-ajustes .t-lbl{flex:1;min-width:110px}.soc-ajustes input{width:100%}
 .soc-prog{position:relative;height:26px;border-radius:13px;background:rgba(127,127,127,.2);overflow:hidden;margin:8px 0}
