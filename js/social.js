@@ -607,6 +607,8 @@ export function painelMomentos(ctx) {
           const seg = lerTempo(it.value);
           if (seg != null && pareceHora(seg, ls[0])) { ctx.toast && ctx.toast("Esse é o horário do relógio. Digite o tempo do player do vídeo (ex.: 1:02:30)."); return; }
           const dv = durV[vid || g.vid]; if (seg != null && dv && seg > dv) { ctx.toast && ctx.toast("Esse tempo passa do fim do vídeo (" + fmtSeg(dv) + ")."); return; }
+          const span = (ls[ls.length - 1].em - ls[0].em) / 1000;
+          if (seg != null && dv && seg + span > dv + 30) { ctx.toast && ctx.toast("Com o Lance 1 em " + fmtSeg(seg) + ", o último lance cairia em " + fmtSeg(seg + span) + ", depois do fim do vídeo (" + fmtSeg(dv) + "). Confira o tempo no player."); return; }
           const cfg = { vid: vid || null, ini: seg != null ? ls[0].em - seg * 1000 - ajuste * 1000 : (g.cfg.ini || null) };
           try { await ctx.salvarVideo(t, g.k, cfg); g.t.videos = { ...(g.t.videos || {}), [g.k]: cfg }; editVid = null; ctx.toast && ctx.toast("Vídeo do jogo salvo."); pintar(); }
           catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para salvar."); }
