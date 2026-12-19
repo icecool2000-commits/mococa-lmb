@@ -472,7 +472,7 @@ export function painelArtes(ctx) {
 
 /* ---------- melhores momentos: lances marcados com ⭐ ---------- */
 // lance = { em (ms), por, txt (placar no momento), jogo }
-export const fmtSeg = s => { s = Math.max(0, Math.round(s)); const hr = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return (hr ? hr + ":" + String(m).padStart(2, "0") : m) + ":" + String(ss).padStart(2, "0"); };
+export const fmtSeg = s => { s = Math.max(0, Math.round(s)); const hr = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return hr + ":" + String(m).padStart(2, "0") + ":" + String(ss).padStart(2, "0"); };
 // corta [ini, fim] (segundos) do arquivo de vídeo, no próprio aparelho (toca no tempo real: 20 s de corte = 20 s)
 // juntar = vários trechos no mesmo arquivo (melhores momentos). onProg(0..1)
 export async function cortar(file, trechos, { onProg, largura = 1280 } = {}) {
@@ -545,7 +545,7 @@ function duracaoYT(vid) {
 export function painelMomentos(ctx) {
   instalarCSS();
   const box = hh("details", { class: "t-card soc-mom" });
-  let lista = [], sel = null, antes = 20, depois = 8, ajuste = 0, arquivo = null, prog = null, saida = [], inicioYT = {}, editVid = null, estYT = {}, aberto = null;
+  let lista = [], sel = null, antes = 20, depois = 10, ajuste = 0, arquivo = null, prog = null, saida = [], inicioYT = {}, editVid = null, estYT = {}, aberto = null;
   // cada JOGO é um grupo (uma transmissão do app pode durar dias e ter vários vídeos no YouTube)
   const vidOk = v => v && /^[\w-]{11}$/.test(v) && v !== "live_stream" ? v : null;
   const lerVid = txt => { const z = String(txt || "").trim(), m = z.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([\w-]{11})/); return vidOk(m ? m[1] : z); };
@@ -577,7 +577,9 @@ export function painelMomentos(ctx) {
     duracaoYT(g.vid).then(d => { if (!d) return; const ref = g.t.vivo ? Date.now() : fimTx; const a = ref - d * 1000;
       if (a <= g.ls[0].em && a >= g.ls[0].em - 6 * 3600e3) { estYT[g.id] = a; pintar(); } }); };
   const cabe = (g, a) => { if (a == null) return false; const d = durV[g.vid]; return !d || (g.ls[g.ls.length - 1].em - a) / 1000 <= d + 30; };
-  const ancora = g => [g.ini, g.vid && inicioYT[g.vid], estYT[g.id], g.mesmoDia ? g.t.tr : null].find(a => a && cabe(g, a)) || null;
+  // âncora gravada no próprio lance (tempo do vídeo no clique): player/YouTube = exato; "app" = início da transmissão no app
+  const ancLance = (g, fontes) => { const l = g.ls.find(x => x.vt != null && fontes.includes(x.vtF)); return l ? l.em - l.vt * 1000 : null; };
+  const ancora = g => [g.ini, ancLance(g, ["player", "youtube"]), g.vid && inicioYT[g.vid], estYT[g.id], ancLance(g, ["app"]), g.mesmoDia ? g.t.tr : null].find(a => a && cabe(g, a)) || null;
   const pos = (g, l) => { const a = ancora(g); return a == null ? null : (l.em - a) / 1000 + ajuste; };
   const lerTempo = txt => { const p = String(txt || "").trim().split(":").map(Number); if (!p.length || p.some(isNaN)) return null; return p.reduce((s, x) => s * 60 + x, 0); };
   function pintar() {
@@ -590,7 +592,7 @@ export function painelMomentos(ctx) {
     box.append(hh("div", { class: "chips soc-txs" }, gs.slice(0, 16).map(x => hh("button", { type: "button", "aria-pressed": String(x.id === sel), onclick: () => { sel = x.id; saida = []; editVid = null; pintar(); } }, x.rot + " · " + x.dia + " (" + x.ls.length + ")"))));
     if (g.vid && inicioYT[g.vid] === undefined && ctx.inicioVideo) { inicioYT[g.vid] = null; ctx.inicioVideo(t, g.vid).then(v => { if (v) { inicioYT[g.vid] = v; pintar(); } }); }
     if (g.vid && durV[g.vid] === undefined) { durV[g.vid] = 0; duracaoYT(g.vid).then(d => { if (d) { durV[g.vid] = d; pintar(); } }); }
-    if (!g.ini && !(g.vid && inicioYT[g.vid])) estimar(g);
+    if (!g.ini && !ancLance(g, ["player", "youtube"]) && !(g.vid && inicioYT[g.vid])) estimar(g);
     const ls = g.ls, a0 = ancora(g);
     // vídeo do jogo + calibragem
     const precisa = !g.vid || a0 == null;
@@ -618,7 +620,7 @@ export function painelMomentos(ctx) {
     box.append(hh("ol", { class: "soc-lances" }, ls.map((l, i) => {
       const s = pos(g, l), ini = s == null ? null : Math.max(0, s - antes), fim = s == null ? null : s + depois, chave = g.id + "|" + i;
       return hh("li", null, hh("b", { text: "Lance " + (i + 1) }),
-        hh("span", { text: " · " + (s == null ? "minuto do vídeo: acerte o Lance 1 acima" : "no vídeo em " + fmtSeg(s) + " (trecho " + fmtSeg(ini) + " → " + fmtSeg(fim) + ")") + (l.txt ? " · " + l.txt : "") }),
+        hh("span", { text: " · às " + new Date(l.em).toLocaleTimeString("pt-BR") + " · " + (s == null ? "minuto do vídeo: acerte o Lance 1 acima" : "no vídeo em " + fmtSeg(s) + " · trecho " + fmtSeg(ini) + " → " + fmtSeg(fim) + " (" + Math.round(fim - ini) + " s)") + (l.txt ? " · " + l.txt : "") }),
         g.vid && ini != null && hh("div", { class: "soc-bts" },
           hh("button", { type: "button", class: "t-mini", onclick: () => { aberto = aberto === chave ? null : chave; pintar(); } }, aberto === chave ? "✕ Fechar" : "▶ Ver o lance"),
           hh("a", { href: "https://www.youtube.com/watch?v=" + g.vid + "&t=" + Math.floor(ini) + "s", target: "_blank", rel: "noopener", class: "soc-yt", title: "Abre no YouTube já no começo do trecho (lá o vídeo segue depois do lance)" }, "Abrir no YouTube ↗")),

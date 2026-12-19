@@ -1468,7 +1468,8 @@ export function montarTorneio(ctx) {
     const l = { em: Date.now(), por: ctx.autor ? ctx.autor() || null : null, txt: eqNome(j.a) + " " + pl + " " + eqNome(j.b), jogo: j.id };
     j.lances = [...(j.lances || []), l]; salvarSumula(true);
     const n = AV && AV.marcarLance ? await AV.marcarLance(j, l) : 0;
-    toast("⭐ Lance marcado" + (n ? " na live." : ". (Nenhuma transmissão no ar com este jogo: fica guardado na súmula.)"));
+    const quando = "às " + new Date(l.em).toLocaleTimeString("pt-BR"), ts = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 3600) + ":" + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+    toast("⭐ Lance marcado " + quando + (l.vt != null ? " · vídeo " + ts(l.vt) + " (trecho " + ts(l.vt - 20) + " → " + ts(l.vt + 10) + ")" : "") + (n ? "." : ". (Nenhuma transmissão no ar com este jogo: fica guardado na súmula.)"));
   }
   const fotoArte = async aid => { try { const K = await import("./cards.js"), s = await getDoc(doc(db, "ao_vivo", K.fotoDoc(aid))); return s.exists() ? s.data().foto || null : null; } catch (e) { return null; } };
   const dadosArtes = j => ({ T: { ...T }, jogos: jogos.map(x => x.id === j.id ? j : x), j, esporte, marca: marcaT() || ctx.marca || {}, fotoDe: fotoArte, pats: PAT.paraArtes(), hashtags: ctx.midias ? ctx.midias.hashtags || "" : "" });

@@ -28,6 +28,17 @@ export function lerVideo(txt) {
   return /^[\w-]{11}$/.test(s) ? s : "";
 }
 // o player da "live atual do canal" informa "live_stream" no lugar do código: não serve como link
+// ⭐ lance bom: tempo do vídeo (vt, em segundos) no instante do clique. iniLive = início da live no YouTube (lido do player do app);
+// sem ele, usa o início da transmissão no app (vtF "app", aproximado; a calibragem do Lance 1 em Melhores momentos corrige)
+export function tempoVideo(E, em) {
+  if (!E) return {};
+  if (E.iniLive && em >= E.iniLive) return { vt: Math.round((em - E.iniLive) / 1000), vtF: "youtube" };
+  if (E.inicio && em >= E.inicio) return { vt: Math.round((em - E.inicio) / 1000), vtF: "app" };
+  return {};
+}
+const fmtHms = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h + ":" + String(m).padStart(2, "0") + ":" + String(x).padStart(2, "0"); };
+export const descLance = l => "às " + new Date(l.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) +
+  (l.vt != null ? " · vídeo " + fmtHms(l.vt) + " (trecho " + fmtHms(l.vt - 20) + " → " + fmtHms(l.vt + 10) + ")" : "") + ".";
 export const vidValido = v => !!v && /^[\w-]{11}$/.test(v) && v !== "live_stream";
 export function rotuloJogo(T, j) {
   if (!T || !j) return "";
@@ -306,7 +317,7 @@ export function montarAoVivo(ctx) {
   // ⭐ lance bom marcado na súmula: entra nas transmissões no ar com esse jogo (para os melhores momentos)
   async function marcarLance(j, l) {
     let n = 0;
-    for (let k = 1; k <= nTx; k++) { const E = insts[k] && insts[k].estado(); if (E && E.aoVivo && E.jogoId === j.id) { try { await setDoc(doc(db, "ao_vivo", docTx(BASE, k)), { lances: arrayUnion(l) }, { merge: true }); n++; } catch (e) { console.error(e); } } }
+    for (let k = 1; k <= nTx; k++) { const E = insts[k] && insts[k].estado(); if (E && E.aoVivo && E.jogoId === j.id) { try { const lk = { ...l, ...tempoVideo(E, l.em) }; await setDoc(doc(db, "ao_vivo", docTx(BASE, k)), { lances: arrayUnion(lk) }, { merge: true }); n++; if (!l.vt && lk.vt != null) { l.vt = lk.vt; l.vtF = lk.vtF; } } catch (e) { console.error(e); } } }
     return n;
   }
   // súmula: transmitir um jogo já (mesmo antes da bola ao alto), para os cards e o placar entrarem na live desde o aquecimento
@@ -316,7 +327,7 @@ export function montarAoVivo(ctx) {
     const d = { aoVivo: true, col: ctx.col, torneioId: T.id, torneioNome: T.nome, jogoId: j.id, nomeA: eq(j.a).nome || null, nomeB: eq(j.b).nome || null,
       escudoA: eq(j.a).escudo || null, escudoB: eq(j.b).escudo || null, rotulo: rotuloJogo(T, j), esporte: ctx.esporte, marca: ctx.marca || null,
       autor: ctx.autor ? ctx.autor() || null : null, atualizado: Date.now(), sim: null, simBq: null };
-    if (!vivoAntes) Object.assign(d, { inicio: Date.now(), titulo: T.nome, videoId: null, videoIdAuto: null, lances: [], videos: null, igAtivo: false, segue: null });
+    if (!vivoAntes) Object.assign(d, { inicio: Date.now(), titulo: T.nome, videoId: null, videoIdAuto: null, lances: [], videos: null, iniLive: null, igAtivo: false, segue: null });
     await setDoc(doc(db, "ao_vivo", docTx(BASE, n)), d, { merge: true });
     escolher(n);
   }
@@ -385,7 +396,7 @@ function montarTx(ctx) {
     if (!src) return;
     const fr = h("iframe", { src, title: "Transmissão no YouTube", allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" });
     boxPlayer.append(fr);
-    if (E && E.aoVivo && !E.videoId) vigiarLive(fr, k);
+    if (E && E.aoVivo) vigiarLive(fr, k);
   }
   // "live atual do canal": o YouTube decide o vídeo quando o player carrega. Se ainda não havia live,
   // o player fica vazio; então conferimos e recarregamos a cada 20 s até a live aparecer.
@@ -397,7 +408,7 @@ function montarTx(ctx) {
         if (!vidValido(vid)) { try { vid = lerVideo(ev.target.getVideoUrl() || ""); } catch (e) { vid = ""; } }
         if (!vidValido(vid)) vid = ""; // embed da "live atual do canal" responde "live_stream", que não é um vídeo
         if (srcAtual !== k) { clearInterval(t); return; }
-        if (vid) { clearInterval(t); if (E && E.aoVivo && !E.videoId && !E.videoIdAuto && podeEditar()) updateDoc(refEstado, { videoIdAuto: vid }).catch(() => {}); return; }
+        if (vid) { clearInterval(t); if (E && E.aoVivo && !E.videoId && !E.videoIdAuto && podeEditar()) updateDoc(refEstado, { videoIdAuto: vid }).catch(() => {}); guardarIniLive(); [5000, 15000, 45000].forEach(ms => setTimeout(() => { if (srcAtual === k) guardarIniLive(); }, ms)); return; }
         if (n >= 4) { clearInterval(t); tentativa = setTimeout(() => { if (srcAtual === k && sec.isConnected && E && E.aoVivo && !E.videoId) recarregarPlayer(); }, 20000); }
       }, 1500); } } });
     } catch (e) {} };
@@ -408,6 +419,10 @@ function montarTx(ctx) {
 
   /* ---------- telas ---------- */
   function tela() { atualizar(true); return sec; }
+  // tempo do vídeo (s) no instante do lance: player do YouTube no app (exato) > início da live lido pelo player (iniLive) > início da transmissão no app
+  function guardarIniLive() { const c = tempoAgoraPlayer(); if (c == null || !E || !E.aoVivo || !podeEditar()) return; const ini = Math.round(Date.now() - c * 1000);
+    if (!E.iniLive || Math.abs(E.iniLive - ini) > 5000) updateDoc(refEstado, { iniLive: ini }).catch(() => {}); }
+  function tempoAgoraPlayer() { try { if (ytPlayer && ytPlayer.getCurrentTime) { const d = ytPlayer.getVideoData ? ytPlayer.getVideoData() : {}; const c = ytPlayer.getCurrentTime(); if (d && d.isLive && c > 0) return c; } } catch (e) {} return null; }
   function atualizar(forcar) {
     if (!forcar && !sec.isConnected) return;
     boxTopo.textContent = ""; boxDin.textContent = "";
@@ -440,8 +455,11 @@ function montarTx(ctx) {
     salvarVideo: (t, k, cfg) => t.vivo ? updateDoc(refEstado, { ["videos." + k]: cfg }) : updateDoc(doc(db, "ao_vivo", APP, "historico", t.hid), { ["videos." + k]: cfg }),
     guardar: ctx.midiasApp ? (file, titulo) => guardarArquivo({ db, fs: ctx.fs, app: ctx.midiasApp, file, titulo, torneio: E && E.torneioId ? { id: E.torneioId, nome: E.torneioNome || "" } : null, autor: ctx.autor ? ctx.autor() : null, extra: { auto: "momentos" } }) : null });
   async function marcarLance() {
-    const p = jogo ? placarVivo(esporte, jogo) : null, l = { em: Date.now(), por: ctx.autor ? ctx.autor() || null : null, txt: p ? txtPlacar(p) : null, jogo: (E && (E.jogoId || (E.manual && E.manual.jid))) || null };
-    try { await setDoc(refEstado, { lances: arrayUnion(l) }, { merge: true }); toast("⭐ Lance marcado (" + (((E && E.lances) || []).length + 1) + ")."); }
+    const em = Date.now(), cur = tempoAgoraPlayer();
+    const p = jogo ? placarVivo(esporte, jogo) : null, l = { em, por: ctx.autor ? ctx.autor() || null : null, txt: p ? txtPlacar(p) : null, jogo: (E && (E.jogoId || (E.manual && E.manual.jid))) || null,
+      ...(cur != null ? { vt: Math.round(cur), vtF: "player" } : tempoVideo(E, em)) };
+    if (cur != null) guardarIniLive();
+    try { await setDoc(refEstado, { lances: arrayUnion(l) }, { merge: true }); toast("⭐ Lance " + (((E && E.lances) || []).length + 1) + " marcado " + descLance(l)); }
     catch (e) { console.error(e); toast("Não deu para marcar. Verifique se você está logado como editor."); }
   }
   function cartaoLance() {
@@ -622,7 +640,7 @@ function montarTx(ctx) {
       marca: ctx.marca || null, autor: ctx.autor ? ctx.autor() || null : null, atualizado: Date.now(), segue: MANUAL ? null : rasc.segue || null,
       canalAtual: canalId() || null
     };
-    if (!vivoAntes) { d.videoIdAuto = null; d.lances = []; d.videos = null; }
+    if (!vivoAntes) { d.videoIdAuto = null; d.lances = []; d.videos = null; d.iniLive = null; }
     d.sim = null; d.simBq = null;
     if (MANUAL) {
       const nA = (rasc.nomeA || "").trim() || "Time A", nB = (rasc.nomeB || "").trim() || "Time B", rot = rasc.rotulo || ctx.rotuloManual || "Rachão";
@@ -641,7 +659,7 @@ function montarTx(ctx) {
     if (!E) return;
     const p = placarVivo(esporte, MANUAL && E.manual ? jogoManual(E.manual) : jogo);
     const item = { titulo: E.titulo || "Transmissão", videoId: [E.videoId, E.videoIdAuto].find(vidValido) || null, inicio: E.inicio || Date.now(), fim: Date.now(),
-      rotulo: E.rotulo || null, nomeA: E.nomeA || null, nomeB: E.nomeB || null, placar: txtPlacar(p), torneioNome: E.torneioNome || null, canalId: canalId() || null, lances: E.lances || [], videos: E.videos || null };
+      rotulo: E.rotulo || null, nomeA: E.nomeA || null, nomeB: E.nomeB || null, placar: txtPlacar(p), torneioNome: E.torneioNome || null, canalId: canalId() || null, lances: E.lances || [], videos: E.videos || null, iniLive: E.iniLive || null };
     try {
       await setDoc(doc(db, "ao_vivo", APP, "historico", "v" + item.inicio), item);
       await updateDoc(refEstado, { aoVivo: false, videoId: null, videoIdAuto: null, igAtivo: false, fim: Date.now() });
