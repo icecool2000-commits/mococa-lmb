@@ -422,7 +422,9 @@ function montarTx(ctx) {
       ...hist.filter(x => !x.simulacao).map(x => ({ tr: x.inicio, titulo: x.titulo, fim: x.fim, videoId: x.videoId || null, lances: x.lances || [] }))]); boxDin.append(momentos.el); }
     const { T: tA, js: jA } = jogosDisponiveis(), chave = podeEditar() + "|" + (tA ? tA.id : "") + "|" + jA.map(j => j.id).join(",");
     if (chave !== chaveEditor) { chaveEditor = chave; painelSujo = true; }
-    if (painelSujo) { painelSujo = false; boxEditor.textContent = ""; if (podeEditar()) boxEditor.append(...[cartaoLinksObs(ctx.appBase || APP, ctx.tx || 1, esporte, toast, { h, aberto: !(E && E.aoVivo) }), E && E.aoVivo && (E.sim || E.simBq) ? null : painelEditor(), CARDS ? cartaoCards() : null, !MANUAL && esporte === "biribol" && !(E && E.aoVivo && E.sim) ? cartaoSim() : null, esporte !== "biribol" && !(E && E.aoVivo && E.simBq) ? cartaoSimBq() : null, cartaoCanal(), cartaoOverlay()].filter(Boolean)); } // append nativo escreveria "null"
+    if (painelSujo) { painelSujo = false; boxEditor.textContent = ""; if (podeEditar()) { // cada cartão montado à parte: um erro num deles não pode apagar o painel inteiro (Encerrar transmissão, cards...)
+        const fab = [() => cartaoLinksObs(ctx.appBase || APP, ctx.tx || 1, esporte, toast, { h, aberto: !(E && E.aoVivo) }), () => E && E.aoVivo && (E.sim || E.simBq) ? null : painelEditor(), () => CARDS ? cartaoCards() : null, () => !MANUAL && esporte === "biribol" && !(E && E.aoVivo && E.sim) ? cartaoSim() : null, () => esporte !== "biribol" && !(E && E.aoVivo && E.simBq) ? cartaoSimBq() : null, cartaoCanal, cartaoOverlay];
+        boxEditor.append(...fab.map(f => { try { return f(); } catch (e) { console.error(e); return h("p", { class: "cap", text: "⚠ Uma parte deste painel não abriu (" + (e && e.message || e) + "). O resto continua funcionando." }); } }).filter(Boolean)); } } // append nativo escreveria "null"
     if (CARDS) desenharCards();
   }
 
@@ -1231,6 +1233,7 @@ function montarTx(ctx) {
     K.instalarEstilo();
     const jl = jogadoresCard(), noAr = E && E.card;
     if (!cd) cd = { modelo: (noAr && noAr.modelo) || "lt", p1: noAr && noAr.p && noAr.p[0] ? noAr.p[0].pid : "", p2: noAr && noAr.p && noAr.p[1] ? noAr.p[1].pid : "", st: (noAr && noAr.st) || [...K.ST_PADRAO], rot: noAr && noAr.rot != null ? noAr.rot : K.ROTULOS.lt[0], dur: (noAr && noAr.dur) || 0, estilo: (noAr && noAr.estilo) || "tv", transp: (noAr && noAr.transp) || 0 };
+    if (!K.ROTULOS[cd.modelo]) { cd.modelo = "lt"; if (!K.ROTULOS.lt.includes(cd.rot)) cd.rot = K.ROTULOS.lt[0]; } // card no ar de equipes (VS/placar final) ou de patrocínio não é modelo do editor
     if (cd.p1 && !jl.some(x => x.pid === cd.p1)) cd.p1 = ""; if (cd.p2 && !jl.some(x => x.pid === cd.p2)) cd.p2 = "";
     if (!cd.p1 && jl[0]) cd.p1 = jl[0].pid;
     const eq1 = (jl.find(y => y.pid === cd.p1) || {}).eq;

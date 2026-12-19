@@ -196,7 +196,8 @@ export function montarTorneio(ctx) {
       h("button", { type: "button", role: "tab", class: k === "aovivo" && vivo ? "t-aba-vivo" : null, "aria-selected": String(aba === k), onclick: () => { aba = k; ls.set("aba", k); render(); } }, t))));
     const corpo = { geral: telaGeral, equipes: telaEquipes, chaves: telaChaves, stats: telaStats, highlights: telaHighlights, equipe: EQ ? EQ.tela : null, tempo: TQM ? TQM.tela : null, midias: MID ? MID.tela : null, aovivo: AV ? AV.tela : null }[aba] || telaGeral;
     if (aba !== "aovivo") root.append(PAT.faixaApp("torneio")); // patrocinadores da liga/app (espaço "app")
-    root.append(corpo());
+    // um erro numa aba não pode esconder a súmula aberta (antes a súmula sumia e os pontos marcados não iam para o servidor)
+    try { root.append(corpo()); } catch (e) { console.error(e); root.append(h("div", { class: "t-card" }, h("p", { class: "cap", text: "⚠ Esta aba não abriu (" + (e && e.message || e) + "). Troque de aba ou recarregue o app." }))); }
     if (sumulaJid) root.append(telaSumula());
     document.body.style.overflow = sumulaJid ? "hidden" : "";
     if (confirmar) root.append(caixaConfirmar());
