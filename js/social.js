@@ -510,10 +510,26 @@ export async function cortar(file, trechos, { onProg, largura = 1280 } = {}) {
 }
 // ctx = { titulo, toast, podeEditar(), guardar(blob, titulo) (opcional, Mídias), inicioVideo(tr) → Promise<ms|null> }
 // atualizar(lista) com as transmissões: [{ tr (início), titulo, fim, videoId, lances: [...] }]
+// duração (s) de um vídeo do YouTube pelo player escondido (IFrame API, sem chave); null se não der
+const duracoesYT = {};
+function duracaoYT(vid) {
+  if (duracoesYT[vid]) return duracoesYT[vid];
+  return duracoesYT[vid] = new Promise(ok => {
+    let feito = false; const fim = v => { if (feito) return; feito = true; try { cx.remove(); } catch (e) {} ok(v); };
+    const cx = hh("div", { style: "position:fixed;left:-9999px;top:0;width:320px;height:180px;opacity:0;pointer-events:none" }), alvo = hh("div"); cx.append(alvo); document.body.append(cx);
+    const usar = () => { try { new window.YT.Player(alvo, { videoId: vid, playerVars: { mute: 1, playsinline: 1 }, events: {
+      onReady: ev => { let n = 0; const t = setInterval(() => { n++; let d = 0; try { d = ev.target.getDuration(); } catch (e) {} if (d > 0 || n > 20) { clearInterval(t); fim(d > 0 ? d : null); } }, 500); },
+      onError: () => fim(null) } }); } catch (e) { fim(null); } };
+    setTimeout(() => fim(null), 20000);
+    if (window.YT && window.YT.Player) return usar();
+    const ant = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { if (ant) ant(); usar(); };
+    if (!document.getElementById("yt-api")) document.head.append(hh("script", { id: "yt-api", src: "https://www.youtube.com/iframe_api" }));
+  });
+}
 export function painelMomentos(ctx) {
   instalarCSS();
   const box = hh("details", { class: "t-card soc-mom" });
-  let lista = [], sel = null, antes = 20, depois = 8, ajuste = 0, arquivo = null, prog = null, saida = [], inicioYT = {}, editVid = null;
+  let lista = [], sel = null, antes = 20, depois = 8, ajuste = 0, arquivo = null, prog = null, saida = [], inicioYT = {}, editVid = null, estYT = {}, aberto = null;
   // cada JOGO é um grupo (uma transmissão do app pode durar dias e ter vários vídeos no YouTube)
   const vidOk = v => v && /^[\w-]{11}$/.test(v) && v !== "live_stream" ? v : null;
   const lerVid = txt => { const z = String(txt || "").trim(), m = z.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([\w-]{11})/); return vidOk(m ? m[1] : z); };
@@ -533,7 +549,12 @@ export function painelMomentos(ctx) {
     return out.sort((a, b) => b.ls[0].em - a.ls[0].em);
   }
   // segundo 0 do vídeo: calibrado à mão > início real lido pela API > começo da transmissão no app (só se for do mesmo dia)
-  const ancora = g => g.ini || (g.vid && inicioYT[g.vid]) || (g.mesmoDia ? g.t.tr : null);
+  // estimativa sem calibrar: a live do YouTube terminou ~quando a transmissão foi encerrada no app (ou agora, se ainda no ar) → início = fim − duração do vídeo
+  const estimar = g => { if (!g.vid || estYT[g.id] !== undefined) return; estYT[g.id] = null;
+    const fimTx = g.t.vivo ? null : g.t.fim; if (!g.t.vivo && (!fimTx || diaL(fimTx) !== g.dia)) return;
+    duracaoYT(g.vid).then(d => { if (!d) return; const ref = g.t.vivo ? Date.now() : fimTx; const a = ref - d * 1000;
+      if (a <= g.ls[0].em && a >= g.ls[0].em - 6 * 3600e3) { estYT[g.id] = a; pintar(); } }); };
+  const ancora = g => g.ini || (g.vid && inicioYT[g.vid]) || estYT[g.id] || (g.mesmoDia ? g.t.tr : null);
   const pos = (g, l) => { const a = ancora(g); return a == null ? null : (l.em - a) / 1000 + ajuste; };
   const lerTempo = txt => { const p = String(txt || "").trim().split(":").map(Number); if (!p.length || p.some(isNaN)) return null; return p.reduce((s, x) => s * 60 + x, 0); };
   function pintar() {
@@ -545,6 +566,7 @@ export function painelMomentos(ctx) {
     const g = gs.find(x => x.id === sel) || gs[0]; sel = g.id; const t = g.t;
     box.append(hh("div", { class: "chips soc-txs" }, gs.slice(0, 16).map(x => hh("button", { type: "button", "aria-pressed": String(x.id === sel), onclick: () => { sel = x.id; saida = []; editVid = null; pintar(); } }, x.rot + " · " + x.dia + " (" + x.ls.length + ")"))));
     if (g.vid && inicioYT[g.vid] === undefined && ctx.inicioVideo) { inicioYT[g.vid] = null; ctx.inicioVideo(t, g.vid).then(v => { if (v) { inicioYT[g.vid] = v; pintar(); } }); }
+    if (!g.ini && !(g.vid && inicioYT[g.vid])) estimar(g);
     const ls = g.ls, a0 = ancora(g);
     // vídeo do jogo + calibragem
     const precisa = !g.vid || a0 == null;
@@ -562,10 +584,15 @@ export function painelMomentos(ctx) {
           catch (e) { console.error(e); ctx.toast && ctx.toast("Não deu para salvar."); }
         } }, "Salvar"), editVid === g.id && hh("button", { type: "button", class: "ghost", onclick: () => { editVid = null; pintar(); } }, "Cancelar"))));
     }
+    const urlLance = (ini, fim, auto) => "https://www.youtube.com/embed/" + g.vid + "?start=" + Math.floor(ini) + "&end=" + Math.ceil(fim) + "&rel=0&playsinline=1" + (auto ? "&autoplay=1" : "");
     box.append(hh("ol", { class: "soc-lances" }, ls.map((l, i) => {
-      const s = pos(g, l), ini = s == null ? null : Math.max(0, s - antes);
-      return hh("li", null, hh("b", { text: "Lance " + (i + 1) }), hh("span", { text: " · " + (s == null ? new Date(l.em).toLocaleTimeString("pt-BR") : fmtSeg(s) + " do vídeo") + (l.txt ? " · " + l.txt : "") }),
-        g.vid && ini != null && hh("a", { href: "https://www.youtube.com/watch?v=" + g.vid + "&t=" + Math.floor(ini) + "s", target: "_blank", rel: "noopener", class: "soc-yt" }, "▶ Ver no YouTube"));
+      const s = pos(g, l), ini = s == null ? null : Math.max(0, s - antes), fim = s == null ? null : s + depois, chave = g.id + "|" + i;
+      return hh("li", null, hh("b", { text: "Lance " + (i + 1) }),
+        hh("span", { text: " · " + (s == null ? "minuto do vídeo: acerte o Lance 1 acima" : "no vídeo em " + fmtSeg(s) + " (trecho " + fmtSeg(ini) + " → " + fmtSeg(fim) + ")") + (l.txt ? " · " + l.txt : "") }),
+        g.vid && ini != null && hh("div", { class: "soc-bts" },
+          hh("button", { type: "button", class: "t-mini", onclick: () => { aberto = aberto === chave ? null : chave; pintar(); } }, aberto === chave ? "✕ Fechar" : "▶ Ver o lance"),
+          hh("a", { href: urlLance(ini, fim, true), target: "_blank", rel: "noopener", class: "soc-yt" }, "Abrir no YouTube ↗")),
+        aberto === chave && g.vid && ini != null && hh("div", { class: "soc-player" }, hh("iframe", { src: urlLance(ini, fim, true), title: "Lance " + (i + 1), allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: true })));
     })));
     if (!precisa && ctx.salvarVideo && editVid !== g.id) box.append(hh("button", { type: "button", class: "ghost t-mini", onclick: () => { editVid = g.id; pintar(); } }, "✎ Trocar o vídeo / acertar o tempo do Lance 1"));
     if (!g.vid) box.append(hh("p", { class: "cap", text: "Sem o link do vídeo deste jogo: cole o link acima para os botões do YouTube aparecerem." }));
@@ -573,7 +600,7 @@ export function painelMomentos(ctx) {
       hh("label", { class: "t-lbl" }, "Segundos antes", hh("input", { type: "number", min: 3, max: 90, value: antes, onchange: e => { antes = Math.max(3, +e.target.value || 20); pintar(); } })),
       hh("label", { class: "t-lbl" }, "Segundos depois", hh("input", { type: "number", min: 0, max: 60, value: depois, onchange: e => { depois = Math.max(0, +e.target.value || 0); pintar(); } })),
       hh("label", { class: "t-lbl" }, "Ajuste fino (s)", hh("input", { type: "number", step: 1, value: ajuste, title: "Use se os cortes saírem adiantados (+) ou atrasados (−)", onchange: e => { ajuste = +e.target.value || 0; pintar(); } }))));
-    box.append(hh("p", { class: "cap", text: g.ini ? "Tempos calculados pelo Lance 1 que você acertou. Se os cortes saírem adiantados ou atrasados, use o ajuste fino." : g.vid && inicioYT[g.vid] ? "O segundo zero é o início real da live no YouTube (lido pela API)." : a0 != null ? "O segundo zero é quando a transmissão começou no app. Se o vídeo começou antes ou depois, acerte o tempo do Lance 1 ou use o ajuste fino." : "Acerte o tempo do Lance 1 no vídeo para calcular os outros." }));
+    box.append(hh("p", { class: "cap", text: g.ini ? "Tempos calculados pelo Lance 1 que você acertou. Cada link toca do trecho escolhido (segundos antes e depois). Se os cortes saírem adiantados ou atrasados, use o ajuste fino." : g.vid && inicioYT[g.vid] ? "O segundo zero é o início real da live no YouTube (lido pela API)." : estYT[g.id] ? "Tempos estimados pelo fim da live e a duração do vídeo. Abra o Lance 1: se não cair no lance, acerte o tempo dele em \"✎ Trocar o vídeo / acertar o tempo do Lance 1\"." : a0 != null ? "O segundo zero é quando a transmissão começou no app. Se o vídeo começou antes ou depois, acerte o tempo do Lance 1 ou use o ajuste fino." : "Acerte o tempo do Lance 1 no vídeo para calcular os outros." }));
     const inp = hh("input", { type: "file", accept: "video/*", hidden: true, onchange: e => { arquivo = e.target.files[0] || null; saida = []; pintar(); } });
     box.append(hh("div", { class: "t-linha" }, inp, hh("button", { type: "button", class: "ghost", onclick: () => inp.click() }, arquivo ? "Trocar o arquivo (" + arquivo.name.slice(0, 28) + ")" : "Escolher o arquivo da gravação")));
     if (arquivo && !prog && a0 != null) box.append(hh("div", { class: "t-linha" },
@@ -940,7 +967,7 @@ function instalarCSS() {
 .soc-fig figcaption{display:flex;flex-direction:column;gap:4px;font-size:13px}
 .soc-fig small{opacity:.7}
 .soc-bts{display:flex;gap:6px;flex-wrap:wrap}
-.soc-txs button{white-space:normal;text-align:left;max-width:100%}.soc-cal{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px dashed var(--line,#8884);border-radius:10px;margin:8px 0}.soc-lances{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.soc-txs button{white-space:normal;text-align:left;max-width:100%}.soc-player{position:relative;width:100%;max-width:560px;aspect-ratio:16/9;margin:6px 0}.soc-player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:8px}.soc-cal{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px dashed var(--line,#8884);border-radius:10px;margin:8px 0}.soc-lances{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
 .soc-yt{margin-left:8px;font-weight:700;white-space:nowrap}
 .soc-ajustes{flex-wrap:wrap}.soc-ajustes .t-lbl{flex:1;min-width:110px}.soc-ajustes input{width:100%}
 .soc-prog{position:relative;height:26px;border-radius:13px;background:rgba(127,127,127,.2);overflow:hidden;margin:8px 0}
