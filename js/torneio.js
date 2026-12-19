@@ -1729,6 +1729,21 @@ const ultimoPeriodo = j => { const ps = j.periodos || []; if (!ps.length) return
     const fotoMini = (a, cls) => { const f = fotoAtl(a.id); return f ? h("img", { class: cls || "hl-foto", src: f, alt: "" }) : h("span", { class: (cls || "hl-foto") + " hl-ini", text: (a.nome || "?").trim().slice(0, 1).toUpperCase() }); };
     const escMini = e => e && e.escudo ? h("img", { class: "t-esc", src: e.escudo, alt: "" }) : null;
     const rot = rotHL(hlFiltro);
+    // PDF: os cartões desta tela como imagem (igual ao app) + as artes para as redes
+    const btPdf = h("button", { type: "button", class: "t-mini", onclick: async () => {
+      if (btPdf.disabled) return; btPdf.disabled = true; const txt0 = btPdf.textContent;
+      try {
+        btPdf.textContent = "Montando as artes…";
+        let artes = []; try { artes = await SOC.gerarHighlights({ ...dadosHL(hl, rot), sub: HL.rotuloFiltro(T, jogos, hlFiltro) }, hl); } catch (e) { console.error(e); }
+        const m = marcaT() || {}, filt = HL.rotuloFiltro(T, jogos, hlFiltro);
+        await HL.pdfTela(w, { titulo: T.nome, sub: filt + " · " + hl.js.length + (hl.js.length === 1 ? " jogo encerrado" : " jogos encerrados"), logo: m.logo || null, artes,
+          arquivo: ("highlights-" + T.nome + "-" + filt).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase(),
+          onProg: p => { btPdf.textContent = "Gerando PDF… " + Math.round(p * 100) + "%"; } });
+        toast("PDF dos highlights pronto.");
+      } catch (e) { console.error(e); toast("Não deu para gerar o PDF."); }
+      btPdf.disabled = false; btPdf.textContent = txt0;
+    } }, "📄 PDF dos Highlights");
+    w.append(h("div", { class: "t-linha" }, btPdf, h("span", { class: "cap", text: "O PDF sai com os cartões desta tela, iguais ao app, e as artes para as redes." })));
     // MVP em destaque
     const mvp = hl.premios.find(p => p.chave === "mvp");
     if (mvp) { const a = mvp.a;

@@ -180,3 +180,78 @@ export function marcosCompletos(T, jogos, j) {
   if ((final || soTodos) && real.length && real.every(ok)) out.push({ chave: "fim", filtro: "tudo", rot: "do torneio" });
   return out;
 }
+
+/* ---------- PDF dos highlights: a tela como está no app (cartões em imagem) + as artes ---------- */
+const libsPDF = {};
+const carregarLib = u => libsPDF[u] || (libsPDF[u] = new Promise((ok, er) => { const s = document.createElement("script"); s.src = u; s.onload = ok; s.onerror = () => { delete libsPDF[u]; er(new Error("falha ao carregar " + u)); }; document.head.append(s); }));
+const blobURL = b => new Promise((ok, er) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = er; r.readAsDataURL(b); });
+// col = coluna da aba Highlights; o = {titulo, sub, logo, artes:[{blob,titulo}], arquivo, onProg}
+export async function pdfTela(col, o = {}) {
+  await carregarLib("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");
+  await carregarLib("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+  const prog = o.onProg || (() => {});
+  const fundoDe = el => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c && c !== "transparent" && !/rgba\(.*,\s*0\)$/.test(c)) return c; } return "#ffffff"; };
+  const fundo = fundoDe(col.parentElement || document.body), tinta = getComputedStyle(col).color || "#111";
+  // cópia fora da tela com largura fixa: o PDF sai igual no celular e no PC
+  const caixa = document.createElement("div"); caixa.className = "t-col hl hl-pdf";
+  caixa.style.cssText = "position:fixed;left:-20000px;top:0;width:760px;display:flex;flex-direction:column;gap:12px;padding:0;background:" + fundo;
+  const cards = [...col.children].filter(c => c.classList && c.classList.contains("t-card") && !c.classList.contains("soc-artes"));
+  // cabeçalho
+  const cab = document.createElement("div"); cab.style.cssText = "display:flex;align-items:center;gap:14px;padding:6px 4px 2px;color:" + tinta;
+  if (o.logo) { const im = document.createElement("img"); im.src = o.logo; im.style.cssText = "width:64px;height:64px;object-fit:contain"; cab.append(im); }
+  const tx = document.createElement("div"); tx.innerHTML = "<div style='font-size:24px;font-weight:800;line-height:1.15'></div><div style='opacity:.7;font-size:14px;margin-top:3px'></div>";
+  tx.children[0].textContent = "⭐ Highlights · " + (o.titulo || ""); tx.children[1].textContent = o.sub || ""; cab.append(tx);
+  caixa.append(cab, ...cards.map(c => { const k = c.cloneNode(true); k.querySelectorAll("button").forEach(b => b.style.cursor = "default"); return k; }));
+  document.body.append(caixa); // no body: o app pode redesenhar a aba enquanto o PDF é montado
+  const folhaCor = document.createElement("style"); document.head.append(folhaCor);
+  try {
+    corrigirCores(caixa, folhaCor);
+    await Promise.all([...caixa.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+    const doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "portrait" }), W = 210, H = 297, M = 8, LW = W - 2 * M;
+    const rgb = fundo.match(/\d+/g); if (rgb) doc.setFillColor(+rgb[0], +rgb[1], +rgb[2]);
+    const fundoPag = () => { if (rgb) { doc.setFillColor(+rgb[0], +rgb[1], +rgb[2]); doc.rect(0, 0, W, H, "F"); } };
+    fundoPag(); let y = M, n = 0; const blocos = [...caixa.children];
+    for (const el of blocos) {
+      prog(++n / (blocos.length + (o.artes || []).length));
+      const cv = await window.html2canvas(el, { scale: 2, backgroundColor: fundo, useCORS: true, logging: false });
+      let w = LW, hh = cv.height * LW / cv.width;
+      if (hh > H - 2 * M) { const r = (H - 2 * M) / hh; w *= r; hh *= r; }
+      if (y + hh > H - M && y > M) { doc.addPage(); fundoPag(); y = M; }
+      doc.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", (W - w) / 2, y, w, hh); y += hh + 4;
+    }
+    // artes para as redes, uma por página
+    for (const a of (o.artes || [])) {
+      prog(++n / (blocos.length + o.artes.length));
+      const url = await blobURL(a.blob), im = new Image(); im.src = url; await new Promise(r => { im.onload = im.onerror = r; });
+      doc.addPage(); fundoPag();
+      const r = Math.min(LW / im.naturalWidth, (H - 2 * M - 8) / im.naturalHeight), w = im.naturalWidth * r, hh = im.naturalHeight * r;
+      if (rgb) { const cl = (+rgb[0] + +rgb[1] + +rgb[2]) / 3 < 128 ? 235 : 40; doc.setTextColor(cl, cl, cl); }
+      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text(String(a.titulo || "Arte").replace(/[^\x20-\xFF]/g, "").trim(), M, M + 3);
+      doc.addImage(url, "JPEG", (W - w) / 2, M + 7, w, hh);
+    }
+    doc.save((o.arquivo || "highlights") + ".pdf");
+  } finally { caixa.remove(); folhaCor.remove(); }
+}
+// o html2canvas 1.4 não entende color()/color-mix()/oklch: troca pelas cores já calculadas em rgba (também nos ::before/::after)
+const PROPS_COR = ["color", "background-color", "background-image", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "outline-color", "box-shadow", "text-shadow", "fill", "stroke", "text-decoration-color", "column-rule-color", "caret-color", "-webkit-text-stroke-color", "-webkit-text-fill-color"];
+const RE_COR = /\b(?:color|color-mix|oklch|oklab|lab|lch|hwb)\((?:[^()]|\([^()]*\))*\)/g;
+let pinc = null;
+function rgbaDe(v) {
+  if (!pinc) { const c = document.createElement("canvas"); c.width = c.height = 1; pinc = c.getContext("2d", { willReadFrequently: true }); }
+  pinc.clearRect(0, 0, 1, 1); pinc.fillStyle = "#000"; pinc.fillStyle = v; pinc.fillRect(0, 0, 1, 1);
+  const d = pinc.getImageData(0, 0, 1, 1).data; return "rgba(" + d[0] + "," + d[1] + "," + d[2] + "," + (Math.round(d[3] / 255 * 1000) / 1000) + ")";
+}
+const trocarCores = v => v && RE_COR.test(v) ? (RE_COR.lastIndex = 0, v.replace(RE_COR, rgbaDe)) : (RE_COR.lastIndex = 0, null);
+function corrigirCores(raiz, folha) {
+  let n = 0; const regras = [];
+  [raiz, ...raiz.querySelectorAll("*")].forEach(el => {
+    const cs = getComputedStyle(el);
+    PROPS_COR.forEach(pr => { const nv = trocarCores(cs.getPropertyValue(pr)); if (nv) el.style.setProperty(pr, nv, "important"); });
+    ["::before", "::after"].forEach(ps => {
+      const c2 = getComputedStyle(el, ps); if (!c2 || c2.content === "none" || c2.content === "normal") return;
+      const decl = PROPS_COR.map(pr => { const nv = trocarCores(c2.getPropertyValue(pr)); return nv ? pr + ":" + nv + " !important" : ""; }).filter(Boolean);
+      if (decl.length) { if (!el.dataset.hlpc) el.dataset.hlpc = String(++n); regras.push("[data-hlpc=\"" + el.dataset.hlpc + "\"]" + ps + "{" + decl.join(";") + "}"); }
+    });
+  });
+  folha.textContent = regras.join("\n");
+}

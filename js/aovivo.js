@@ -27,6 +27,8 @@ export function lerVideo(txt) {
   const m = s.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([\w-]{11})/); if (m) return m[1];
   return /^[\w-]{11}$/.test(s) ? s : "";
 }
+// o player da "live atual do canal" informa "live_stream" no lugar do código: não serve como link
+export const vidValido = v => !!v && /^[\w-]{11}$/.test(v) && v !== "live_stream";
 export function rotuloJogo(T, j) {
   if (!T || !j) return "";
   const et = (T.etapas || [])[j.etapa] || {};
@@ -314,7 +316,7 @@ export function montarAoVivo(ctx) {
     const d = { aoVivo: true, col: ctx.col, torneioId: T.id, torneioNome: T.nome, jogoId: j.id, nomeA: eq(j.a).nome || null, nomeB: eq(j.b).nome || null,
       escudoA: eq(j.a).escudo || null, escudoB: eq(j.b).escudo || null, rotulo: rotuloJogo(T, j), esporte: ctx.esporte, marca: ctx.marca || null,
       autor: ctx.autor ? ctx.autor() || null : null, atualizado: Date.now(), sim: null, simBq: null };
-    if (!vivoAntes) Object.assign(d, { inicio: Date.now(), titulo: T.nome, videoId: null, videoIdAuto: null, lances: [], igAtivo: false, segue: null });
+    if (!vivoAntes) Object.assign(d, { inicio: Date.now(), titulo: T.nome, videoId: null, videoIdAuto: null, lances: [], videos: null, igAtivo: false, segue: null });
     await setDoc(doc(db, "ao_vivo", docTx(BASE, n)), d, { merge: true });
     escolher(n);
   }
@@ -392,6 +394,8 @@ function montarTx(ctx) {
     const usar = () => { try {
       ytPlayer = new window.YT.Player(fr, { events: { onReady: ev => { let n = 0; const t = setInterval(() => {
         n++; let vid = ""; try { vid = (ev.target.getVideoData() || {}).video_id || ""; } catch (e) {}
+        if (!vidValido(vid)) { try { vid = lerVideo(ev.target.getVideoUrl() || ""); } catch (e) { vid = ""; } }
+        if (!vidValido(vid)) vid = ""; // embed da "live atual do canal" responde "live_stream", que não é um vídeo
         if (srcAtual !== k) { clearInterval(t); return; }
         if (vid) { clearInterval(t); if (E && E.aoVivo && !E.videoId && !E.videoIdAuto && podeEditar()) updateDoc(refEstado, { videoIdAuto: vid }).catch(() => {}); return; }
         if (n >= 4) { clearInterval(t); tentativa = setTimeout(() => { if (srcAtual === k && sec.isConnected && E && E.aoVivo && !E.videoId) recarregarPlayer(); }, 20000); }
@@ -418,8 +422,9 @@ function montarTx(ctx) {
     if (E && E.aoVivo && E.igAtivo && igUser()) boxDin.append(h("a", { class: "av-btn av-ig", href: "https://www.instagram.com/" + igUser() + "/live/", target: "_blank", rel: "noopener" }, "● Ao vivo também no Instagram @" + igUser()));
     if (E && E.aoVivo && podeEditar() && !E.sim && !E.simBq) boxDin.append(cartaoLance());
     boxDin.append(cartaoHistorico());
-    if (podeEditar()) { momentos.atualizar([...(E && E.aoVivo && E.inicio ? [{ tr: E.inicio, titulo: E.titulo, videoId: E.videoId || E.videoIdAuto || null, lances: E.lances || [] }] : []),
-      ...hist.filter(x => !x.simulacao).map(x => ({ tr: x.inicio, titulo: x.titulo, fim: x.fim, videoId: x.videoId || null, lances: x.lances || [] }))]); boxDin.append(momentos.el); }
+    const vOk = v => vidValido(v) ? v : null;
+    if (podeEditar()) { momentos.atualizar([...(E && E.aoVivo && E.inicio ? [{ tr: E.inicio, titulo: E.titulo, videoId: vOk(E.videoId) || vOk(E.videoIdAuto), videos: E.videos || null, vivo: true, lances: E.lances || [] }] : []),
+      ...hist.filter(x => !x.simulacao).map(x => ({ tr: x.inicio, titulo: x.titulo, fim: x.fim, videoId: vOk(x.videoId), videos: x.videos || null, hid: x.id, lances: x.lances || [] }))]); boxDin.append(momentos.el); }
     const { T: tA, js: jA } = jogosDisponiveis(), chave = podeEditar() + "|" + (tA ? tA.id : "") + "|" + jA.map(j => j.id).join(",");
     if (chave !== chaveEditor) { chaveEditor = chave; painelSujo = true; }
     if (painelSujo) { painelSujo = false; boxEditor.textContent = ""; if (podeEditar()) { // cada cartão montado à parte: um erro num deles não pode apagar o painel inteiro (Encerrar transmissão, cards...)
@@ -431,6 +436,8 @@ function montarTx(ctx) {
   // ⭐ lance bom: marca o momento da live (vira link do YouTube no minuto certo e corte nos melhores momentos)
   const momentos = SOC.painelMomentos({ titulo: ctx.esporte === "biribol" ? "biribol" : "basquete", toast, podeEditar,
     inicioVideo: t => PAT.inicioVideo(APP, t.tr),
+    // vídeo do YouTube de cada jogo (uma transmissão do app pode passar por vários dias/vídeos): videos.{jogo} = {vid, ini}
+    salvarVideo: (t, k, cfg) => t.vivo ? updateDoc(refEstado, { ["videos." + k]: cfg }) : updateDoc(doc(db, "ao_vivo", APP, "historico", t.hid), { ["videos." + k]: cfg }),
     guardar: ctx.midiasApp ? (file, titulo) => guardarArquivo({ db, fs: ctx.fs, app: ctx.midiasApp, file, titulo, torneio: E && E.torneioId ? { id: E.torneioId, nome: E.torneioNome || "" } : null, autor: ctx.autor ? ctx.autor() : null, extra: { auto: "momentos" } }) : null });
   async function marcarLance() {
     const p = jogo ? placarVivo(esporte, jogo) : null, l = { em: Date.now(), por: ctx.autor ? ctx.autor() || null : null, txt: p ? txtPlacar(p) : null, jogo: (E && (E.jogoId || (E.manual && E.manual.jid))) || null };
@@ -615,7 +622,7 @@ function montarTx(ctx) {
       marca: ctx.marca || null, autor: ctx.autor ? ctx.autor() || null : null, atualizado: Date.now(), segue: MANUAL ? null : rasc.segue || null,
       canalAtual: canalId() || null
     };
-    if (!vivoAntes) { d.videoIdAuto = null; d.lances = []; }
+    if (!vivoAntes) { d.videoIdAuto = null; d.lances = []; d.videos = null; }
     d.sim = null; d.simBq = null;
     if (MANUAL) {
       const nA = (rasc.nomeA || "").trim() || "Time A", nB = (rasc.nomeB || "").trim() || "Time B", rot = rasc.rotulo || ctx.rotuloManual || "Rachão";
@@ -633,8 +640,8 @@ function montarTx(ctx) {
   async function encerrar() {
     if (!E) return;
     const p = placarVivo(esporte, MANUAL && E.manual ? jogoManual(E.manual) : jogo);
-    const item = { titulo: E.titulo || "Transmissão", videoId: E.videoId || E.videoIdAuto || null, inicio: E.inicio || Date.now(), fim: Date.now(),
-      rotulo: E.rotulo || null, nomeA: E.nomeA || null, nomeB: E.nomeB || null, placar: txtPlacar(p), torneioNome: E.torneioNome || null, canalId: canalId() || null, lances: E.lances || [] };
+    const item = { titulo: E.titulo || "Transmissão", videoId: [E.videoId, E.videoIdAuto].find(vidValido) || null, inicio: E.inicio || Date.now(), fim: Date.now(),
+      rotulo: E.rotulo || null, nomeA: E.nomeA || null, nomeB: E.nomeB || null, placar: txtPlacar(p), torneioNome: E.torneioNome || null, canalId: canalId() || null, lances: E.lances || [], videos: E.videos || null };
     try {
       await setDoc(doc(db, "ao_vivo", APP, "historico", "v" + item.inicio), item);
       await updateDoc(refEstado, { aoVivo: false, videoId: null, videoIdAuto: null, igAtivo: false, fim: Date.now() });
